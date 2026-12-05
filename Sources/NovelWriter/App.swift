@@ -58,6 +58,7 @@ final class AppModel: ObservableObject {
     @Published var showNewBook = false
     @Published var showRenameBook = false
     @Published var showImport = false
+    @Published var showCleanup = false
     @Published var showRenumber = false
     /// 拖到窗口上的书稿文件，导入面板打开时读取
     var pendingImportURL: URL?
@@ -256,6 +257,7 @@ struct AppCommands: Commands {
         CommandGroup(after: .textEditing) {
             Button("全书搜索替换…") { app.showSearch = true }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
+            Button("排版整理（标点、空格、空行）…") { app.showCleanup = true }
         }
         CommandMenu("章节") {
             Button("上一章") { app.selectAdjacentChapter(-1) }
