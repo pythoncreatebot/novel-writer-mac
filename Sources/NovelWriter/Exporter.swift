@@ -40,12 +40,14 @@ struct ExportBook {
 
 enum Exporter {
     @MainActor
-    static func makeBook(_ store: BookStore, volumeIDs: Set<UUID>? = nil, includeVolumeTitles: Bool) -> ExportBook {
+    static func makeBook(_ store: BookStore, volumeIDs: Set<UUID>? = nil, chapterIDs: Set<UUID>? = nil,
+                         includeVolumeTitles: Bool) -> ExportBook {
         store.flushHandler?()
         let parts = store.manifest.volumes
             .filter { volumeIDs == nil || volumeIDs!.contains($0.id) }
+            .filter { v in chapterIDs == nil || v.chapters.contains { chapterIDs!.contains($0.id) } }
             .map { v in
-                ExportBook.Part(title: v.title, chapters: v.chapters.map {
+                ExportBook.Part(title: v.title, chapters: v.chapters.filter { chapterIDs == nil || chapterIDs!.contains($0.id) }.map {
                     ExportBook.Chapter(title: $0.title, paragraphs: ExportBook.paragraphs(store.readChapter($0.id)))
                 })
             }

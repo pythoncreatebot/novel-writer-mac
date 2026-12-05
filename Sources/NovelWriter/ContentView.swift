@@ -184,6 +184,7 @@ struct ExportSheet: View {
     @State private var format: ExportFormat = .webTxt
     @State private var includeVolumes = true
     @State private var allVolumes = true
+    @State private var onlyCurrentChapter = false
     @State private var chosen: Set<UUID> = []
     @State private var message = ""
 
@@ -198,8 +199,11 @@ struct ExportSheet: View {
                                                  set: { store.manifest.author = $0.isEmpty ? nil : $0; store.saveManifest() }))
                 .textFieldStyle(.roundedBorder)
             Toggle("包含卷名", isOn: $includeVolumes)
+            Toggle("只导出当前章节", isOn: $onlyCurrentChapter)
+                .disabled(store.selectedChapterID == nil)
             Toggle("导出全书", isOn: $allVolumes)
-            if !allVolumes {
+                .disabled(onlyCurrentChapter)
+            if !allVolumes && !onlyCurrentChapter {
                 ScrollView {
                     VStack(alignment: .leading) {
                         ForEach(store.manifest.volumes) { v in
@@ -217,7 +221,7 @@ struct ExportSheet: View {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("导出…") { runExport() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!allVolumes && chosen.isEmpty)
+                    .disabled(!onlyCurrentChapter && !allVolumes && chosen.isEmpty)
             }
         }
         .padding(20)
@@ -226,11 +230,13 @@ struct ExportSheet: View {
 
     private func runExport() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = store.manifest.title + "." + format.ext
+        let current = onlyCurrentChapter ? store.selectedChapterID.flatMap { store.chapter($0) } : nil
+        panel.nameFieldStringValue = store.manifest.title + (current.map { " " + $0.title } ?? "") + "." + format.ext
         if let type = UTType(filenameExtension: format.ext) { panel.allowedContentTypes = [type] }
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let book = Exporter.makeBook(store, volumeIDs: allVolumes ? nil : chosen, includeVolumeTitles: includeVolumes)
+        let book = Exporter.makeBook(store, volumeIDs: allVolumes || current != nil ? nil : chosen,
+                                     chapterIDs: current.map { Set([$0.id]) }, includeVolumeTitles: includeVolumes)
         do {
             try Exporter.export(book, format: format, to: url)
             message = "已导出：\(url.lastPathComponent)"
