@@ -110,6 +110,25 @@ enum IOCheck {
             }
         }
 
+        // 一章一个文件 / 文件夹
+        let folderIn = outputDir.appendingPathComponent("import-folder/我的书", isDirectory: true)
+        try? fm.removeItem(at: folderIn.deletingLastPathComponent())
+        try? fm.createDirectory(at: folderIn.appendingPathComponent("第二卷 江湖"), withIntermediateDirectories: true)
+        let files: [(String, String)] = [("001 第一章 风起.txt", "天色\n他"), ("002.txt", "第二章 云涌\n正文"), ("010-番外.txt", "后来"),
+                                         ("第二卷 江湖/1.txt", "第三章 落幕\n江湖"), (".DS_Store", "x")]
+        for (name, text) in files { try? Data(text.utf8).write(to: folderIn.appendingPathComponent(name)) }
+        switch Result(catching: { try Importer.load(folderIn) }) {
+        case .success(let got):
+            check(titles(got) == [["第一章 风起", "第二章 云涌", "番外"], ["第三章 落幕"]] && got.volumes.map(\.title) == ["正文", "第二卷 江湖"]
+                  && got.title == "我的书", "导入文件夹：一个文件一章、子文件夹一卷、按文件名顺序",
+                  "\(got.volumes.map(\.title)) \(titles(got))")
+        case .failure(let e): check(false, "导入文件夹", "\(e)")
+        }
+        let picked = [folderIn.appendingPathComponent("010-番外.txt"), folderIn.appendingPathComponent("001 第一章 风起.txt")]
+        let multi = try? Importer.load(picked)
+        check(multi.map(titles) == [["第一章 风起", "番外"]] && multi?.volumes.first?.chapters.first?.text == "天色\n他",
+              "多选文件：按文件名排序，各成一章", "\(multi.map(titles) ?? [])")
+
         // 3. 导出
         log.append("")
         log.append("## 导出")

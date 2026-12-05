@@ -147,13 +147,26 @@ private struct VolumeHeader: View {
     @ObservedObject var store: BookStore
     let volume: Volume
 
+    static func short(_ n: Int) -> String {
+        n >= 10000 ? String(format: "%.1f万字", Double(n) / 10000) : "\(n)字"
+    }
+
     var body: some View {
         if store.renamingID == volume.id {
             RenameField(initial: volume.title) { store.rename(volume.id, to: $0); store.renamingID = nil }
         } else {
-            Text(volume.title)
-                .font(.headline)
-                .onTapGesture(count: 2) { store.renamingID = volume.id }
+            HStack(spacing: 4) {
+                Text(volume.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                // 本卷章数和字数
+                Text("\(volume.chapters.count) 章 · \(Self.short(volume.chapters.reduce(0) { $0 + (store.stats.counts[$1.id] ?? 0) }))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { store.renamingID = volume.id }
         }
     }
 }
