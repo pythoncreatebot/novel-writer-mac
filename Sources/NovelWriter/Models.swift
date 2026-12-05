@@ -18,6 +18,8 @@ struct BookManifest: Codable {
     var volumes: [Volume]
     var created: Date = Date()
     var formatVersion: Int = 1
+    /// 作者署名（导出 EPUB/DOCX 元数据、TXT 开头用）
+    var author: String? = nil
 }
 
 // MARK: - 设定库与大纲（notes.json）

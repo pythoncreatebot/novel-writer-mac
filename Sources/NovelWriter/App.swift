@@ -22,6 +22,21 @@ struct NovelWriterApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        Pref.registerDefaults()
+        AppAppearance.apply()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // CI 自检：NovelWriter --check-io <输出目录>
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--check-io") {
+            let dir = args.indices.contains(i + 1) ? args[i + 1] : NSTemporaryDirectory() + "novelwriter-check"
+            let docx = args.firstIndex(of: "--docx").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+            exit(IOCheck.run(outputDir: URL(fileURLWithPath: dir, isDirectory: true), sampleDocx: docx.map { URL(fileURLWithPath: $0) }))
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -42,6 +57,9 @@ final class AppModel: ObservableObject {
     @Published var showExport = false
     @Published var showNewBook = false
     @Published var showRenameBook = false
+    @Published var showImport = false
+    /// 拖到窗口上的书稿文件，导入面板打开时读取
+    var pendingImportURL: URL?
     @Published var focusMode = false
     @Published var backupStatus = ""
 
@@ -225,6 +243,8 @@ struct AppCommands: Commands {
                     Button(app.title(of: url)) { app.open(url) }
                 }
             }
+            Button("导入书稿（TXT / Word）…") { app.showImport = true }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("重命名这本书…") { app.showRenameBook = true }
             Button("在访达中显示书稿文件夹") { NSWorkspace.shared.activateFileViewerSelecting([app.store.folder]) }
             Divider()
@@ -243,6 +263,9 @@ struct AppCommands: Commands {
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             Divider()
             Button("重命名本章") { app.store.renamingID = app.store.selectedChapterID }
+            Button("在光标处拆分本章") { app.splitCurrentChapterAtCaret() }
+                .keyboardShortcut("k", modifiers: [.command, .option])
+            Button("与下一章合并") { if let id = app.store.selectedChapterID { app.store.mergeWithNext(id) } }
             Button("本章历史版本…") { app.showHistory = true }
                 .keyboardShortcut("y", modifiers: [.command, .option])
             Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb() }

@@ -29,6 +29,7 @@ struct ExportBook {
     var title: String
     var parts: [Part]
     var includeVolumeTitles: Bool
+    var author: String = ""
 
     static func paragraphs(_ text: String) -> [String] {
         text.components(separatedBy: .newlines)
@@ -39,16 +40,19 @@ struct ExportBook {
 
 enum Exporter {
     @MainActor
-    static func makeBook(_ store: BookStore, volumeIDs: Set<UUID>? = nil, includeVolumeTitles: Bool) -> ExportBook {
+    static func makeBook(_ store: BookStore, volumeIDs: Set<UUID>? = nil, chapterIDs: Set<UUID>? = nil,
+                         includeVolumeTitles: Bool) -> ExportBook {
         store.flushHandler?()
         let parts = store.manifest.volumes
             .filter { volumeIDs == nil || volumeIDs!.contains($0.id) }
+            .filter { v in chapterIDs == nil || v.chapters.contains { chapterIDs!.contains($0.id) } }
             .map { v in
-                ExportBook.Part(title: v.title, chapters: v.chapters.map {
+                ExportBook.Part(title: v.title, chapters: v.chapters.filter { chapterIDs == nil || chapterIDs!.contains($0.id) }.map {
                     ExportBook.Chapter(title: $0.title, paragraphs: ExportBook.paragraphs(store.readChapter($0.id)))
                 })
             }
-        return ExportBook(title: store.manifest.title, parts: parts, includeVolumeTitles: includeVolumeTitles)
+        return ExportBook(title: store.manifest.title, parts: parts, includeVolumeTitles: includeVolumeTitles,
+                          author: store.manifest.author ?? "")
     }
 
     @MainActor
@@ -65,7 +69,9 @@ enum Exporter {
     // MARK: TXT
 
     static func plainText(_ book: ExportBook) -> String {
-        var out = book.title + "\n\n"
+        var out = book.title + "\n"
+        if !book.author.isEmpty { out += "作者：" + book.author + "\n" }
+        out += "\n"
         for part in book.parts {
             if book.includeVolumeTitles { out += "\n" + part.title + "\n\n" }
             for ch in part.chapters {
@@ -146,11 +152,11 @@ enum Exporter {
         """
         let contentTypes = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>
         """
         let rels = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>
         """
         let docRels = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -162,6 +168,11 @@ enum Exporter {
         zip.add("word/_rels/document.xml.rels", Data(docRels.utf8))
         zip.add("word/document.xml", Data(document.utf8))
         zip.add("word/styles.xml", Data(styles.utf8))
+        let now = ISO8601DateFormatter().string(from: Date())
+        zip.add("docProps/core.xml", Data("""
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>\(xmlEscape(book.title))</dc:title><dc:creator>\(xmlEscape(book.author))</dc:creator><dc:language>zh-CN</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">\(now)</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">\(now)</dcterms:modified></cp:coreProperties>
+        """.utf8))
         return zip.finish()
     }
 
@@ -180,6 +191,7 @@ enum Exporter {
         h2 { text-align: center; font-size: 1.3em; margin: 1.5em 0; }
         p { text-indent: 2em; margin: 0 0 0.6em 0; }
         .cover { text-align: center; margin-top: 35%; font-size: 2em; text-indent: 0; }
+        .author { text-align: center; text-indent: 0; margin-top: 2em; }
         """.utf8))
 
         func page(_ title: String, _ body: String) -> Data {
@@ -204,7 +216,8 @@ enum Exporter {
             spine += "<itemref idref=\"p\(n)\"/>\n"
             return file
         }
-        _ = addPage(book.title, "<p class=\"cover\">\(xmlEscape(book.title))</p>")
+        _ = addPage(book.title, "<p class=\"cover\">\(xmlEscape(book.title))</p>"
+                    + (book.author.isEmpty ? "" : "<p class=\"author\">\(xmlEscape(book.author)) 著</p>"))
         for part in book.parts {
             let volFile = book.includeVolumeTitles ? addPage(part.title, "<h1>\(xmlEscape(part.title))</h1>") : nil
             var chapterNav = ""
@@ -236,6 +249,7 @@ enum Exporter {
         <dc:identifier id="bookid">urn:uuid:\(UUID().uuidString.lowercased())</dc:identifier>
         <dc:title>\(xmlEscape(book.title))</dc:title>
         <dc:language>zh-CN</dc:language>
+        \(book.author.isEmpty ? "" : "<dc:creator>\(xmlEscape(book.author))</dc:creator>")
         <meta property="dcterms:modified">\(modified)</meta>
         </metadata>
         <manifest>

@@ -1,0 +1,213 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - 把导入结果写成书稿
+
+extension BookStore {
+    /// 新建一本书：直接写 book.json 和各章文件（不经过界面，可在后台调用）
+    nonisolated static func createBook(_ book: ImportedBook, in folder: URL) throws {
+        let fm = FileManager.default
+        let chapters = folder.appendingPathComponent("chapters", isDirectory: true)
+        try fm.createDirectory(at: chapters, withIntermediateDirectories: true)
+        var volumes: [Volume] = []
+        for v in book.volumes {
+            var vol = Volume(title: v.title)
+            for ch in v.chapters {
+                let meta = ChapterMeta(title: ch.title)
+                try Data(ch.text.utf8).write(to: chapters.appendingPathComponent(meta.id.uuidString + ".txt"), options: .atomic)
+                vol.chapters.append(meta)
+            }
+            volumes.append(vol)
+        }
+        var manifest = BookManifest(title: book.title, volumes: volumes)
+        manifest.author = book.author.isEmpty ? nil : book.author
+        try JSONEncoder.app.encode(manifest).write(to: folder.appendingPathComponent("book.json"), options: .atomic)
+    }
+
+    /// 追加到当前书末尾（每个导入的卷成为新卷）
+    func appendImported(_ book: ImportedBook) {
+        flushHandler?()
+        var first: UUID?
+        for v in book.volumes {
+            var vol = Volume(title: v.title)
+            for ch in v.chapters {
+                let meta = ChapterMeta(title: ch.title)
+                try? Data(ch.text.utf8).write(to: chapterURL(meta.id), options: .atomic)
+                stats.setCount(meta.id, WordCounter.count(ch.text), countTowardToday: false)
+                vol.chapters.append(meta)
+                if first == nil { first = meta.id }
+            }
+            manifest.volumes.append(vol)
+        }
+        saveManifest()
+        stats.persist()
+        if let first { selectedChapterID = first }
+    }
+}
+
+extension AppModel {
+    /// 书名对应的、还不存在的文件夹
+    static func uniqueBookFolder(_ title: String) -> URL {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = (t.isEmpty ? "导入的书" : t).replacingOccurrences(of: "/", with: "／").replacingOccurrences(of: ":", with: "：")
+        var name = base
+        var i = 2
+        while FileManager.default.fileExists(atPath: libraryRoot.appendingPathComponent(name).path) {
+            name = base + " \(i)"; i += 1
+        }
+        return libraryRoot.appendingPathComponent(name, isDirectory: true)
+    }
+
+    func importAsNewBook(_ book: ImportedBook) throws {
+        let folder = Self.uniqueBookFolder(book.title)
+        try BookStore.createBook(book, in: folder)
+        showImport = false
+        // 等面板收起再换书，避免界面重建时面板还在
+        DispatchQueue.main.async { self.open(folder) }
+    }
+}
+
+// MARK: - 导入面板
+
+struct ImportSheet: View {
+    @ObservedObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var url: URL?
+    @State private var book: ImportedBook?
+    @State private var title = ""
+    @State private var intoCurrent = false
+    @State private var loading = false
+    @State private var error = ""
+    @State private var didAutoPick = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("导入书稿").font(.headline)
+            if loading {
+                Spacer()
+                ProgressView("正在读取并分章…").frame(maxWidth: .infinity)
+                Spacer()
+            } else if let book {
+                preview(book)
+            } else {
+                Spacer()
+                VStack(spacing: 8) {
+                    Image(systemName: "doc.text").font(.system(size: 36)).foregroundStyle(.secondary)
+                    Text("选择 TXT、Word（.docx/.doc）、RTF 书稿，或直接拖进来").foregroundStyle(.secondary)
+                    if !error.isEmpty { Text(error).foregroundStyle(.red).multilineTextAlignment(.center) }
+                }
+                .frame(maxWidth: .infinity)
+                Spacer()
+            }
+            HStack {
+                Button(book == nil ? "选择文件…" : "换个文件…", action: pick)
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("导入", action: commit)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(book == nil || loading)
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 520)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard let p = providers.first else { return false }
+            _ = p.loadObject(ofClass: URL.self) { u, _ in
+                if let u { DispatchQueue.main.async { load(u) } }
+            }
+            return true
+        }
+        .onAppear {
+            if let pending = app.pendingImportURL {
+                app.pendingImportURL = nil
+                load(pending)
+            } else if !didAutoPick {
+                didAutoPick = true
+                DispatchQueue.main.async { pick() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func preview(_ book: ImportedBook) -> some View {
+        TextField("书名", text: $title).textFieldStyle(.roundedBorder).disabled(intoCurrent)
+        Text("识别出 \(book.volumes.count) 卷、\(book.chapterCount) 章，共 \(book.wordCount.formatted()) 字"
+             + (book.author.isEmpty ? "" : "，作者：\(book.author)"))
+            .font(.callout)
+        List {
+            ForEach(Array(book.volumes.enumerated()), id: \.offset) { _, v in
+                Section(v.title) {
+                    ForEach(Array(v.chapters.enumerated()), id: \.offset) { _, ch in
+                        HStack {
+                            Text(ch.title).lineLimit(1)
+                            Spacer()
+                            Text("\(WordCounter.count(ch.text).formatted()) 字")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.inset)
+        Picker("导入到", selection: $intoCurrent) {
+            Text("新建一本书").tag(false)
+            Text("追加到《\(app.store.manifest.title)》末尾").tag(true)
+        }
+        .pickerStyle(.radioGroup)
+        Text("按“第X章”“第X卷”“序章、楔子、番外”等标题自动分章；Word 里的“标题”样式也会识别。文件开头的目录会自动去掉。导入后可以在左侧拖动和重命名。")
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func pick() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = Importer.supportedExtensions.compactMap { UTType(filenameExtension: $0) }
+        panel.message = "选择要导入的书稿（TXT、Word、RTF）"
+        guard panel.runModal() == .OK, let u = panel.url else {
+            if book == nil && !loading { dismiss() }
+            return
+        }
+        load(u)
+    }
+
+    private func load(_ u: URL) {
+        url = u
+        loading = true
+        error = ""
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<ImportedBook, Error> in
+                Result { try Importer.load(u) }
+            }.value
+            loading = false
+            switch result {
+            case .success(let b):
+                book = b
+                title = b.title
+            case .failure(let e):
+                book = nil
+                error = (e as? LocalizedError)?.errorDescription ?? e.localizedDescription
+            }
+        }
+    }
+
+    private func commit() {
+        guard var b = book else { return }
+        if intoCurrent {
+            app.store.appendImported(b)
+            dismiss()
+            return
+        }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { b.title = t }
+        do {
+            try app.importAsNewBook(b)
+        } catch {
+            self.error = "导入失败：\(error.localizedDescription)"
+            book = nil
+        }
+    }
+}

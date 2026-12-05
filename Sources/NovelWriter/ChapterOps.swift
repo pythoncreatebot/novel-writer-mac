@@ -1,0 +1,86 @@
+import AppKit
+import Foundation
+
+/// 章节拆分与合并：导入后自动分章不理想时手动调整
+extension BookStore {
+    /// 与同卷的下一章合并。下一章移到回收站（可恢复），合并前两章都留历史版本。
+    func mergeWithNext(_ id: UUID) {
+        flushHandler?()
+        guard let vi = volumeIndex(containing: id),
+              let ci = manifest.volumes[vi].chapters.firstIndex(where: { $0.id == id }),
+              ci + 1 < manifest.volumes[vi].chapters.count else { return }
+        let next = manifest.volumes[vi].chapters[ci + 1]
+        let a = readChapter(id), b = readChapter(next.id)
+        snapshot(id, a)
+        snapshot(next.id, b)
+        // 下一章的标题保留成正文里的一行，免得丢信息
+        let merged = [a, next.title, b].filter { !$0.isEmpty }.joined(separator: "\n")
+        try? Data(merged.utf8).write(to: chapterURL(id), options: .atomic)
+        stats.setCount(id, WordCounter.count(merged), countTowardToday: false)
+        if notes.data.synopses[next.id] != nil, notes.data.synopses[id] == nil {
+            notes.data.synopses[id] = notes.data.synopses[next.id]
+            notes.scheduleSave()
+        }
+        deleteChapter(next.id)
+        selectedChapterID = id
+        reloadToken += 1
+    }
+
+    func canMergeWithNext(_ id: UUID?) -> Bool {
+        guard let id, let vi = volumeIndex(containing: id),
+              let ci = manifest.volumes[vi].chapters.firstIndex(where: { $0.id == id }) else { return false }
+        return ci + 1 < manifest.volumes[vi].chapters.count
+    }
+
+    /// 在 location（UTF-16 偏移）处把本章拆成两章。
+    /// 光标后第一行像章节名（“第X章 …”）就用它当新章标题。
+    @discardableResult
+    func splitChapter(_ id: UUID, at location: Int) -> UUID? {
+        flushHandler?()
+        let text = readChapter(id) as NSString
+        guard location > 0, location < text.length,
+              let vi = volumeIndex(containing: id),
+              let ci = manifest.volumes[vi].chapters.firstIndex(where: { $0.id == id }) else { return nil }
+        snapshot(id, text as String)
+        let head = (text.substring(to: location) as String).trimmingCharacters(in: .newlines)
+        var tail = (text.substring(from: location) as String).trimmingCharacters(in: .newlines)
+        var title = "第" + ChineseNumber.from(allChapters.count + 1) + "章"
+        let firstLine = tail.components(separatedBy: "\n").first ?? ""
+        if Importer.isChapterTitle(Importer.clean(firstLine)) {
+            title = Importer.clean(firstLine)
+            tail = String(tail.dropFirst(firstLine.count)).trimmingCharacters(in: .newlines)
+        }
+        let ch = ChapterMeta(title: title)
+        try? Data(head.utf8).write(to: chapterURL(id), options: .atomic)
+        try? Data(tail.utf8).write(to: chapterURL(ch.id), options: .atomic)
+        stats.setCount(id, WordCounter.count(head), countTowardToday: false)
+        stats.setCount(ch.id, WordCounter.count(tail), countTowardToday: false)
+        stats.persist()
+        manifest.volumes[vi].chapters.insert(ch, at: ci + 1)
+        saveManifest()
+        reloadToken += 1
+        selectedChapterID = ch.id
+        renamingID = ch.id
+        return ch.id
+    }
+}
+
+extension AppModel {
+    /// 当前窗口里正文编辑器的光标位置
+    func editorCaretLocation() -> Int? {
+        func find(_ v: NSView) -> NovelTextView? {
+            if let tv = v as? NovelTextView { return tv }
+            for s in v.subviews { if let tv = find(s) { return tv } }
+            return nil
+        }
+        for w in NSApp.windows where w.isVisible {
+            if let content = w.contentView, let tv = find(content) { return tv.selectedRange().location }
+        }
+        return nil
+    }
+
+    func splitCurrentChapterAtCaret() {
+        guard let id = store.selectedChapterID, let loc = editorCaretLocation() else { NSSound.beep(); return }
+        if store.splitChapter(id, at: loc) == nil { NSSound.beep() }
+    }
+}
