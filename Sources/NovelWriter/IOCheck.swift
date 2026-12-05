@@ -321,6 +321,16 @@ enum IOCheck {
             check(false, "建章节操作测试书")
         }
 
+        // 追加到空书：替换掉默认的空章节
+        let emptyFolder = outputDir.appendingPathComponent("empty-book", isDirectory: true)
+        try? fm.removeItem(at: emptyFolder)
+        let emptyStore = BookStore(folder: emptyFolder, defaultTitle: "空书")
+        emptyStore.appendImported(Importer.split(Importer.textLines(sampleTXT), title: "测试之书"))
+        check(emptyStore.manifest.volumes.map(\.title) == ["第一卷 少年", "第二卷 江湖"] && emptyStore.allChapters.count == 5,
+              "导入到空书：不留默认的空“第一章”", "\(emptyStore.manifest.volumes.map(\.title))")
+        check(emptyStore.stats.total == emptyStore.allChapters.reduce(0) { $0 + WordCounter.count(emptyStore.readChapter($1.id)) },
+              "导入到空书：字数统计正确")
+
         // 书稿体检
         let checkFolder = outputDir.appendingPathComponent("check-book", isDirectory: true)
         try? fm.removeItem(at: checkFolder)
