@@ -73,8 +73,10 @@ struct SidebarView: View {
             .listStyle(.sidebar)
             // 用快捷键、搜索结果、伏笔线切章时，选中的章不在可视区就滚过去（看得见就不动）
             .onChange(of: store.selectedChapterID) { id in
-                guard let id, !visibleRows.ids.contains(id) else { return }
-                proxy.scrollTo(id, anchor: .center)
+                // macOS 的 List 会提前给屏幕外的行发 onAppear，可见行记录不可靠；
+                // 不带 anchor 的 scrollTo 只做最小滚动，选中行已在可视区时不会动
+                guard let id else { return }
+                proxy.scrollTo(id)
             }
             }
             }
