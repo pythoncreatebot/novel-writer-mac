@@ -342,7 +342,7 @@ struct SettingsView: View {
             .tabItem { Label("写作", systemImage: "pencil") }
             Form {
                 Toggle("自动备份到 iCloud 云盘（启动后、每 15 分钟、退出时）", isOn: $backupEnabled)
-                Text(Backup.isICloudAvailable ? "备份位置：iCloud 云盘 / 小说写作备份 / 书名 / 日期，保留 30 天。"
+                Text(Backup.isICloudAvailable ? "备份位置：iCloud 云盘 / 小说写作备份 / 书名 / 日期，保留 30 天。历史版本只保存在本机。"
                                               : "没有检测到 iCloud 云盘，请在 系统设置 → Apple ID → iCloud 里打开 iCloud 云盘。")
                     .font(.callout).foregroundStyle(.secondary)
                 if let last = UserDefaults.standard.object(forKey: Backup.lastBackupKey) as? Date {

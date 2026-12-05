@@ -5,7 +5,9 @@ cd "$(dirname "$0")/.."
 OUT="$PWD/build/selftest"
 LIB="$(mktemp -d)/书库"
 rm -rf "$OUT"; mkdir -p "$OUT"
-export NOVELWRITER_LIBRARY="$LIB" NOVELWRITER_SELFTEST_OUT="$OUT"
+ICLOUD="$(dirname "$LIB")/iCloud"
+mkdir -p "$ICLOUD"
+export NOVELWRITER_LIBRARY="$LIB" NOVELWRITER_SELFTEST_OUT="$OUT" NOVELWRITER_ICLOUD_ROOT="$ICLOUD"
 "build/小说写作.app/Contents/MacOS/NovelWriter" --selftest > "$OUT/app.log" 2>&1 &
 PID=$!
 for i in $(seq 1 300); do
