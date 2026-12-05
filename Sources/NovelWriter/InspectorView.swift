@@ -5,7 +5,7 @@ struct InspectorView: View {
     /// 不订阅整个 store：切章时资料栏只有真正用到当前章节的面板（大纲）才刷新
     let store: BookStore
     @ObservedObject var notes: NotesStore
-    @State private var tab = 0
+    @AppStorage(Pref.inspectorTab) private var tab = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,9 +45,10 @@ private struct CodexPanel: View {
     private var filtered: [CodexEntry] {
         notes.data.codex.filter { e in
             let matchesQuery = query.isEmpty || e.name.localizedCaseInsensitiveContains(query)
+                || (e.aliases ?? "").localizedCaseInsensitiveContains(query)
                 || e.detail.localizedCaseInsensitiveContains(query)
             if inChapter {
-                return matchesQuery && !e.name.isEmpty && chapterText.contains(e.name)
+                return matchesQuery && CodexMentions.appears(e, in: chapterText)
             }
             return e.kind == kind && matchesQuery
         }
@@ -79,11 +80,13 @@ private struct CodexPanel: View {
                             .background(!inChapter && kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .help("\(k.label)（\(notes.data.codex.filter { $0.kind == k }.count) 条）")
                 }
                 Spacer()
                 Button { add() } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderless)
                     .help("新增\(kind.label)")
+                    .accessibilityLabel("新增\(kind.label)")
             }
             .padding(.horizontal, 10).padding(.top, 8)
             TextField(inChapter ? "搜索本章出现的条目" : "搜索\(kind.label)", text: $query)
@@ -111,6 +114,9 @@ private struct CodexPanel: View {
                                         .background((e.resolved ? Color.green : Color.orange).opacity(0.2), in: Capsule())
                                 }
                             }
+                            if let a = e.aliases?.trimmingCharacters(in: .whitespaces), !a.isEmpty {
+                                Text("又名 " + a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
                             if !e.detail.isEmpty {
                                 Text(e.detail).font(.callout).foregroundStyle(.secondary).lineLimit(3)
                             }
@@ -120,11 +126,13 @@ private struct CodexPanel: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.vertical, 2)
+                    .contextMenu { rowMenu(e) }
                 }
                 .listStyle(.plain)
             }
         }
-        .onAppear { refreshChapterText() }
+        .onAppear { refreshChapterText(); reveal() }
+        .onReceive(notes.$revealEntryID.dropFirst()) { _ in DispatchQueue.main.async { reveal() } }
         .onReceive(store.$selectedChapterID.dropFirst()) { id in if inChapter { refreshChapterText(.some(id)) } }
         .onReceive(store.$reloadToken.dropFirst()) { _ in if inChapter { DispatchQueue.main.async { refreshChapterText() } } }
     }
@@ -136,6 +144,45 @@ private struct CodexPanel: View {
             set: { v in
                 if let i = notes.data.codex.firstIndex(where: { $0.id == id }) { notes.data.codex[i] = v }
             })
+    }
+
+    private func reveal() {
+        guard let id = notes.revealEntryID else { return }
+        notes.revealEntryID = nil
+        guard let e = notes.data.codex.first(where: { $0.id == id }) else { return }
+        inChapter = false
+        kind = e.kind
+        query = ""
+        selected = id
+    }
+
+    @ViewBuilder
+    private func rowMenu(_ e: CodexEntry) -> some View {
+        Button("编辑") { selected = e.id }
+        if e.kind == .foreshadow {
+            Button(e.resolved ? "标为未回收" : "标为已回收（本章）") {
+                update(e.id) { x in
+                    x.resolved.toggle()
+                    if x.resolved, x.resolvedChapter == nil { x.resolvedChapter = store.selectedChapterID }
+                }
+            }
+        }
+        Menu("移到") {
+            ForEach(CodexKind.allCases.filter { $0 != e.kind }) { k in
+                Button(k.label) { update(e.id) { $0.kind = k } }
+            }
+        }
+        Divider()
+        Button("删除", role: .destructive) {
+            notes.data.codex.removeAll { $0.id == e.id }
+            notes.scheduleSave()
+        }
+    }
+
+    private func update(_ id: UUID, _ change: (inout CodexEntry) -> Void) {
+        guard let i = notes.data.codex.firstIndex(where: { $0.id == id }) else { return }
+        change(&notes.data.codex[i])
+        notes.scheduleSave()
     }
 
     private func add() {
@@ -150,11 +197,13 @@ private struct CodexPanel: View {
 }
 
 private struct CodexEditor: View {
-    @ObservedObject var store: BookStore
+    let store: BookStore
     @ObservedObject var notes: NotesStore
     @Binding var entry: CodexEntry
     let close: () -> Void
     @State private var confirmDelete = false
+    @State private var mentions: [CodexMention]?
+    @AppStorage("codexShowMentions") private var showMentions = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -164,10 +213,17 @@ private struct CodexEditor: View {
                 Spacer()
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
                     .buttonStyle(.borderless)
+                    .help("删除这个条目")
+                    .accessibilityLabel("删除这个条目")
             }
             TextField("名称", text: $entry.name)
                 .textFieldStyle(.roundedBorder)
                 .font(.title3)
+            TextField("别名、外号（逗号或空格分隔）", text: Binding(
+                get: { entry.aliases ?? "" },
+                set: { entry.aliases = $0.isEmpty ? nil : $0 }))
+                .textFieldStyle(.roundedBorder)
+                .help("“本章”筛选和出场统计也会按别名找")
             if entry.kind == .foreshadow {
                 Toggle("已回收", isOn: $entry.resolved)
                 chapterPicker("埋下于", selection: $entry.plantedChapter)
@@ -180,9 +236,11 @@ private struct CodexEditor: View {
                 .scrollContentBackground(.hidden)
                 .padding(4)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+            mentionsSection
         }
         .padding(10)
         .onChange(of: entry) { _ in notes.scheduleSave() }
+        .task(id: CodexMentions.names(of: entry)) { await loadMentions() }
         .confirmationDialog("删除这个条目？", isPresented: $confirmDelete) {
             Button("删除", role: .destructive) {
                 let id = entry.id
@@ -191,6 +249,77 @@ private struct CodexEditor: View {
                 notes.scheduleSave()
             }
         }
+    }
+
+    @ViewBuilder
+    private var mentionsSection: some View {
+        DisclosureGroup(isExpanded: $showMentions) {
+            if let mentions {
+                if mentions.isEmpty {
+                    Text(CodexMentions.names(of: entry).isEmpty ? "先填名称" : "正文里还没出现过")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            ForEach(mentions) { m in
+                                Button { jump(m) } label: {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        HStack {
+                                            Text(m.chapterTitle).font(.callout)
+                                            Spacer()
+                                            Text("\(m.count) 次").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                        }
+                                        Text(m.context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("跳到这一章第一次出现的位置")
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 150)
+                }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        } label: {
+            Text(mentionsTitle).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var mentionsTitle: String {
+        guard let mentions else { return "出场章节" }
+        if mentions.isEmpty { return "出场章节：无" }
+        let total = mentions.reduce(0) { $0 + $1.count }
+        let first = mentions[0].chapterTitle
+        return "出场 \(mentions.count) 章、共 \(total) 次 · 首次在 \(first)"
+    }
+
+    @MainActor private func loadMentions() async {
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard !Task.isCancelled else { return }
+        let names = CodexMentions.names(of: entry)
+        guard !names.isEmpty else { mentions = []; return }
+        store.flushHandler?()
+        store.drainIO()
+        let files = store.allChapters.map { (id: $0.id, title: $0.title, url: store.chapterURL($0.id)) }
+        // 读文件和查找都在后台做，几十万字也不卡打字
+        let result = await Task.detached(priority: .utility) {
+            let sources = files.map { f in
+                ChapterSource(id: f.id, title: f.title,
+                              text: String(decoding: (try? Data(contentsOf: f.url)) ?? Data(), as: UTF8.self))
+            }
+            return CodexMentions.find(names: names, in: sources)
+        }.value
+        guard !Task.isCancelled else { return }
+        mentions = result
+    }
+
+    private func jump(_ m: CodexMention) {
+        store.jump(to: BookStore.SearchHit(chapterID: m.chapterID, chapterTitle: m.chapterTitle,
+                                           range: m.firstRange, context: m.context))
     }
 
     private func chapterPicker(_ title: String, selection: Binding<UUID?>) -> some View {
@@ -269,6 +398,10 @@ private struct ForeshadowLine: View {
                                 Text("埋于 \(ch.title)").font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if let p = f.plantedChapter { store.selectedChapterID = p } }
+                        .help(f.plantedChapter == nil ? "还没指定埋下的章节" : "点一下跳到埋下的那一章")
                     }
                 }
             }

@@ -128,6 +128,14 @@ enum SelfTest {
         store.selectedChapterID = firstID
         await sleep(1)
         await shot("03-章节与资料栏")
+        var road = CodexEntry(kind: .place, name: "青石板路", detail: "客栈门前的老街。")
+        road.aliases = "石板路、老街"
+        store.notes.data.codex.append(road)
+        UserDefaults.standard.set(0, forKey: Pref.inspectorTab)
+        store.notes.revealEntryID = road.id
+        await sleep(1.5)
+        check("设定库打开指定条目", store.notes.revealEntryID == nil)
+        await shot("03b-设定库条目出场")
 
         // 6. 历史版本
         store.flushHandler?()

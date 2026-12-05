@@ -50,6 +50,8 @@ struct CodexEntry: Codable, Identifiable, Hashable {
     var kind: CodexKind
     var name: String
     var detail: String = ""
+    /// 别名、外号、简称（逗号或空格分隔）；可选，旧数据没有这个字段也能读
+    var aliases: String? = nil
     /// 伏笔：是否已回收
     var resolved: Bool = false
     /// 伏笔：埋下的章节
