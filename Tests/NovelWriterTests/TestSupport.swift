@@ -109,7 +109,9 @@ final class EditorHarness {
                                      indentChars: 2, theme: .paper, columnWidth: 760)
 
     init(store: BookStore, size: NSSize = NSSize(width: 1000, height: 800)) {
-        _ = NSApplication.shared
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        app.activate(ignoringOtherApps: true)
         self.store = store
         coordinator = EditorView.Coordinator(store: store)
         scroll = EditorView.makeScrollView(delegate: coordinator)
@@ -121,6 +123,7 @@ final class EditorHarness {
         scroll.frame = window.contentView!.bounds
         store.flushHandler = { [weak coordinator, weak store] in coordinator?.flush(); store?.drainIO() }
         coordinator.apply(format: Self.format, typewriter: false)
+        window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         window.makeFirstResponder(textView)
     }

@@ -38,40 +38,47 @@ final class InputMethodTests: XCTestCase {
         tv.insertText(s, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
-    /// 组字中等过自动保存、字数统计的时间点：拼音还在、没被提交、没被写盘
+    /// 组字中自动保存、字数统计、失去焦点、界面刷新依次发生：拼音还在、没被提交、没被写盘、不算字数。
+    /// 直接调用定时器到点时执行的代码，结果不受测试机窗口焦点影响。
     func testComposingSurvivesAutosaveAndCount() throws {
         caretToEnd()
-        commit("甲")                       // 先有一处未保存的改动，自动保存才会被触发
+        commit("甲")                       // 先有一处未保存的改动
         let base = h.coordinator.committedCount()
         mark("nihao")
         let marked = tv.markedRange()
         XCTAssertTrue(tv.hasMarkedText())
 
-        h.spin(1.5)                        // 自动保存 0.8s、字数 0.25s 都到点了
-        XCTAssertTrue(tv.hasMarkedText(), "自动保存打断了输入法")
+        h.coordinator.flush()              // 自动保存到点
+        h.coordinator.updateCount()        // 字数统计到点
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        h.coordinator.apply(format: EditorHarness.format, typewriter: false)   // SwiftUI 刷新
+        h.coordinator.apply(format: EditorHarness.format, typewriter: true)    // 打开打字机滚动
+        XCTAssertTrue(tv.hasMarkedText(), "自动保存/统计打断了输入法")
         XCTAssertEqual(tv.markedRange(), marked)
         XCTAssertEqual(store.stats.currentChapter, base, "拼音字母被算进了字数")
         XCTAssertFalse(onDisk(0).contains("nihao"), "拼音被写进了文件")
-
-        // 直接调保存、切到别的应用（失去焦点会存盘）、界面刷新重新应用排版，都不能打断
-        h.coordinator.flush()
-        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
-        h.coordinator.apply(format: EditorHarness.format, typewriter: false)
-        store.stats.currentChapter += 0
-        XCTAssertTrue(tv.hasMarkedText())
-        XCTAssertEqual(tv.markedRange(), marked)
+        XCTAssertFalse(onDisk(0).hasSuffix("甲"), "组字中不该写盘")
 
         // 上屏后正常保存、计数
         commit("你好")
         XCTAssertFalse(tv.hasMarkedText())
-        h.spin(1.5)
+        h.coordinator.flush()
+        h.coordinator.updateCount()
         XCTAssertTrue(onDisk(0).hasSuffix("甲你好"))
         XCTAssertEqual(store.stats.currentChapter, base + 2)
         XCTAssertEqual(store.stats.currentChapter, WordCounter.count(onDisk(0)))
     }
 
-    /// 每打一个拼音字母都触发保存定时器，也不能把组字状态清掉
-    func testLetterByLetterComposing() throws {
+    /// 真实计时器：一个字母一个字母打拼音，中间让自动保存、字数统计按时触发。
+    /// 测试机上窗口拿不到键盘焦点时 AppKit 自己会提交组字，这种情况跳过。
+    func testLetterByLetterComposingWithRealTimers() throws {
+        caretToEnd()
+        mark("x")
+        h.spin(0.1)
+        let canHoldMarkedText = tv.hasMarkedText()
+        if canHoldMarkedText { tv.unmarkText() }
+        tv.textStorage!.replaceCharacters(in: NSRange(location: tv.textStorage!.length - (canHoldMarkedText ? 1 : 1), length: 1), with: "")
+        try XCTSkipUnless(canHoldMarkedText, "测试机上窗口没有键盘焦点，跑主循环时系统会自己提交组字")
         caretToEnd()
         let py = "zhongwenshurufa"
         for k in 1...py.count {
@@ -82,10 +89,10 @@ final class InputMethodTests: XCTestCase {
         }
         h.spin(1.2)
         XCTAssertTrue(tv.hasMarkedText())
+        XCTAssertFalse(onDisk(0).contains("zhong"))
         commit("中文输入法")
         h.spin(1.2)
         XCTAssertTrue(onDisk(0).hasSuffix("中文输入法"))
-        XCTAssertFalse(onDisk(0).contains("zhong"))
     }
 
     /// 组字中切章：只存已上屏的正文，拼音不进文件
