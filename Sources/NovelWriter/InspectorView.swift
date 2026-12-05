@@ -131,7 +131,8 @@ private struct CodexPanel: View {
                 .listStyle(.plain)
             }
         }
-        .onAppear { refreshChapterText() }
+        .onAppear { refreshChapterText(); reveal() }
+        .onReceive(notes.$revealEntryID.dropFirst()) { _ in DispatchQueue.main.async { reveal() } }
         .onReceive(store.$selectedChapterID.dropFirst()) { id in if inChapter { refreshChapterText(.some(id)) } }
         .onReceive(store.$reloadToken.dropFirst()) { _ in if inChapter { DispatchQueue.main.async { refreshChapterText() } } }
     }
@@ -143,6 +144,16 @@ private struct CodexPanel: View {
             set: { v in
                 if let i = notes.data.codex.firstIndex(where: { $0.id == id }) { notes.data.codex[i] = v }
             })
+    }
+
+    private func reveal() {
+        guard let id = notes.revealEntryID else { return }
+        notes.revealEntryID = nil
+        guard let e = notes.data.codex.first(where: { $0.id == id }) else { return }
+        inChapter = false
+        kind = e.kind
+        query = ""
+        selected = id
     }
 
     @ViewBuilder
@@ -186,7 +197,7 @@ private struct CodexPanel: View {
 }
 
 private struct CodexEditor: View {
-    @ObservedObject var store: BookStore
+    let store: BookStore
     @ObservedObject var notes: NotesStore
     @Binding var entry: CodexEntry
     let close: () -> Void
