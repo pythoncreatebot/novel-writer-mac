@@ -164,6 +164,14 @@ struct StatusBar: View {
         HStack(spacing: 16) {
             Text("本章 \(stats.currentChapter.formatted()) 字")
             Text("全书 \(stats.total.formatted()) 字")
+            if let err = stats.saveError {
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .help("正文仍在编辑器里，没有丢。请检查磁盘空间或书稿文件夹权限，修好后继续打字会自动重试。")
+            } else if let saved = stats.lastSaved {
+                Text("已保存 \(saved.formatted(date: .omitted, time: .shortened))")
+                    .help("停笔约 1 秒自动保存；切换章节、切到其他应用、退出时也会保存。")
+            }
             Spacer()
             Text("今日 \(max(0, stats.today).formatted()) / \(goal.formatted())")
             ProgressView(value: min(1, Double(max(0, stats.today)) / Double(max(1, goal))))

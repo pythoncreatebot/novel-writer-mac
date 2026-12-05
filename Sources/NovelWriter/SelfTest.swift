@@ -95,6 +95,7 @@ enum SelfTest {
         await sleep(1.5)
         let saved = store.readChapter(firstID)
         check("自动保存写盘", saved.contains(para1) && saved.hasSuffix("沈砚"), "\(saved.count) 字符")
+        check("状态栏显示已保存", store.stats.lastSaved != nil && store.stats.saveError == nil)
         check("本章字数统计", store.stats.currentChapter == WordCounter.count(tv.string), "\(store.stats.currentChapter)")
         await shot("02-打字")
 
