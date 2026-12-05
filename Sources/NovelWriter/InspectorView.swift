@@ -5,7 +5,7 @@ struct InspectorView: View {
     /// 不订阅整个 store：切章时资料栏只有真正用到当前章节的面板（大纲）才刷新
     let store: BookStore
     @ObservedObject var notes: NotesStore
-    @State private var tab = 0
+    @AppStorage(Pref.inspectorTab) private var tab = 0
 
     var body: some View {
         VStack(spacing: 0) {

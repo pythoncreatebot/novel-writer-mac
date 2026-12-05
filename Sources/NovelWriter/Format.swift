@@ -15,6 +15,8 @@ enum Pref {
     static let typewriter = "typewriter"
     static let showInspector = "showInspector"
     static let appearance = "appearance"
+    /// 资料栏当前页：0 设定库、1 大纲、2 统计
+    static let inspectorTab = "inspectorTab"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [

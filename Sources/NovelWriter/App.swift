@@ -309,6 +309,16 @@ struct AppCommands: Commands {
                 d.set(!d.bool(forKey: Pref.showInspector), forKey: Pref.showInspector)
             }
             .keyboardShortcut("0", modifiers: [.command, .option])
+            Menu("资料栏") {
+                ForEach(0..<3, id: \.self) { i in
+                    Button(["设定库", "大纲", "统计"][i]) {
+                        let d = UserDefaults.standard
+                        d.set(i, forKey: Pref.inspectorTab)
+                        d.set(true, forKey: Pref.showInspector)
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: [.command, .control])
+                }
+            }
             Button("打字机滚动") {
                 let d = UserDefaults.standard
                 d.set(!d.bool(forKey: Pref.typewriter), forKey: Pref.typewriter)
