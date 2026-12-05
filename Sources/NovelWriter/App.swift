@@ -58,11 +58,8 @@ final class AppModel: ObservableObject {
     @Published var showNewBook = false
     @Published var showRenameBook = false
     @Published var showImport = false
-<<<<<<< HEAD
     @Published var showCleanup = false
-=======
     @Published var showRenumber = false
->>>>>>> origin/main
     /// 拖到窗口上的书稿文件，导入面板打开时读取
     var pendingImportURL: URL?
     @Published var focusMode = false
