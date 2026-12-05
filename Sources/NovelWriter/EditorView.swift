@@ -13,6 +13,21 @@ struct EditorView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
     func makeNSView(context: Context) -> NSScrollView {
+        let scroll = Self.makeScrollView(delegate: context.coordinator)
+        context.coordinator.textView = scroll.documentView as? NovelTextView
+        let store = self.store
+        store.flushHandler = { [weak coordinator = context.coordinator, weak store] in
+            coordinator?.flush()
+            store?.drainIO()
+        }
+        context.coordinator.apply(format: format, typewriter: typewriter)
+        context.coordinator.load(chapterID)
+        context.coordinator.loadedToken = reloadToken
+        return scroll
+    }
+
+    /// 建正文视图（测试里也用这一份配置）
+    static func makeScrollView(delegate: NSTextViewDelegate?) -> NSScrollView {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
         layout.allowsNonContiguousLayout = true
@@ -39,7 +54,7 @@ struct EditorView: NSViewRepresentable {
         tv.isAutomaticDashSubstitutionEnabled = false
         tv.isAutomaticTextReplacementEnabled = false
         tv.smartInsertDeleteEnabled = false
-        tv.delegate = context.coordinator
+        tv.delegate = delegate
 
         let scroll = EditorScrollView()
         scroll.hasVerticalScroller = true
@@ -48,12 +63,6 @@ struct EditorView: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.documentView = tv
         scroll.drawsBackground = true
-
-        context.coordinator.textView = tv
-        store.flushHandler = { [weak coordinator = context.coordinator] in coordinator?.flush() }
-        context.coordinator.apply(format: format, typewriter: typewriter)
-        context.coordinator.load(chapterID)
-        context.coordinator.loadedToken = reloadToken
         return scroll
     }
 
@@ -91,7 +100,7 @@ struct EditorView: NSViewRepresentable {
                                                    name: NSApplication.didResignActiveNotification, object: nil)
         }
 
-        @objc private func appWillTerminate() { flush(snapshot: true) }
+        @objc private func appWillTerminate() { flush(snapshot: true); store.drainIO() }
         @objc private func appResigned() { flush() }
 
         func apply(format: EditorFormat, typewriter: Bool) {
@@ -123,6 +132,7 @@ struct EditorView: NSViewRepresentable {
             guard let tv = textView else { return }
             loadedID = id
             dirty = false
+            countTask?.cancel()
             let text = id.map { store.readChapter($0) } ?? ""
             let attrs = currentFormat?.attributes ?? [:]
             tv.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: attrs))
@@ -130,7 +140,7 @@ struct EditorView: NSViewRepresentable {
             tv.undoManager?.removeAllActions()
             tv.isEditable = id != nil
             store.stats.currentChapter = WordCounter.count(text)
-            if let id { store.snapshot(id, text) }
+            if let id { store.snapshot(id, text) }  // 后台比较、写入
             store.rememberSelection()
 
             let sel = store.pendingSelection
@@ -140,7 +150,7 @@ struct EditorView: NSViewRepresentable {
                 guard let tv else { return }
                 // 新建章节时焦点留给左侧的重命名框
                 if self.store.renamingID == nil { tv.window?.makeFirstResponder(tv) }
-                let len = (tv.string as NSString).length
+                let len = tv.textStorage?.length ?? 0
                 if let sel, sel.location + sel.length <= len {
                     tv.setSelectedRange(sel)
                     tv.scrollRangeToVisible(sel)
@@ -173,9 +183,40 @@ struct EditorView: NSViewRepresentable {
             countTask?.cancel()
             countTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 250_000_000)
-                guard !Task.isCancelled, let self, let tv = self.textView else { return }
-                self.store.stats.currentChapter = WordCounter.count(tv.string)
+                guard !Task.isCancelled else { return }
+                self?.updateCount()
             }
+        }
+
+        /// 当前章节字数：不算输入法里还没上屏的拼音；没变就不发通知，状态栏不重绘
+        func updateCount() {
+            let n = committedCount()
+            if store.stats.currentChapter != n { store.stats.currentChapter = n }
+        }
+
+        /// 已上屏正文的字数（不复制正文）
+        func committedCount() -> Int {
+            guard let tv = textView, let storage = tv.textStorage else { return 0 }
+            let ns = storage.mutableString
+            var n = WordCounter.count(ns)
+            if tv.hasMarkedText() {
+                let m = tv.markedRange()
+                if m.location != NSNotFound, NSMaxRange(m) <= ns.length { n -= WordCounter.count(ns, range: m) }
+            }
+            return n
+        }
+
+        /// 已上屏的正文：输入法组字中的拼音不写进文件
+        func committedText() -> String {
+            guard let tv = textView, let storage = tv.textStorage else { return "" }
+            if tv.hasMarkedText() {
+                let m = tv.markedRange()
+                let ns = storage.mutableString
+                if m.location != NSNotFound, NSMaxRange(m) <= ns.length {
+                    return ns.replacingCharacters(in: m, with: "")
+                }
+            }
+            return storage.string
         }
 
         func cancelPendingSave() {
@@ -189,10 +230,12 @@ struct EditorView: NSViewRepresentable {
             guard let id = loadedID, let tv = textView else { return }
             // 输入法组字中（拼音未上屏）时不打断，稍后再存
             if tv.hasMarkedText() && !snapshot { scheduleSave(); return }
-            let text = tv.string
+            // 切章、退出时若还在组字，只存已上屏的部分，拼音字母不进正文
+            let text = committedText()
             if dirty {
                 dirty = false
-                store.writeChapter(id, text)
+                // 字数在主线程用 NSString 快速数，写盘在后台
+                store.writeChapter(id, text, count: committedCount())
             }
             if snapshot { store.snapshot(id, text) }
         }

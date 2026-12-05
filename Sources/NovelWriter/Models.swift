@@ -88,12 +88,48 @@ struct TrashItem: Codable, Identifiable, Hashable {
 
 enum WordCounter {
     /// 网文常用口径：不计空白字符，标点计入。
+    /// 口径与 CharacterSet.whitespacesAndNewlines 一致，但用查表代替集合查询，几十万字也只要几毫秒。
     static func count(_ s: String) -> Int {
         var n = 0
-        for scalar in s.unicodeScalars where !CharacterSet.whitespacesAndNewlines.contains(scalar) {
-            n += 1
+        for scalar in s.unicodeScalars where !isSpace(scalar.value) { n += 1 }
+        return n
+    }
+
+    /// 编辑器用：直接数 NSString 的 UTF-16，不复制正文。range 为 nil 时数全部。
+    static func count(_ ns: NSString, range: NSRange? = nil) -> Int {
+        let r = range ?? NSRange(location: 0, length: ns.length)
+        guard r.length > 0 else { return 0 }
+        var n = 0
+        let chunk = 8192
+        var buf = [unichar](repeating: 0, count: chunk)
+        var loc = r.location
+        let end = r.location + r.length
+        while loc < end {
+            let len = min(chunk, end - loc)
+            buf.withUnsafeMutableBufferPointer { p in
+                ns.getCharacters(p.baseAddress!, range: NSRange(location: loc, length: len))
+                for i in 0..<len {
+                    let u = p[i]
+                    // 代理对的后半个不重复计数
+                    if u >= 0xDC00 && u <= 0xDFFF { continue }
+                    if !isSpace(UInt32(u)) { n += 1 }
+                }
+            }
+            loc += len
         }
         return n
+    }
+
+    @inline(__always)
+    static func isSpace(_ v: UInt32) -> Bool {
+        if v > 0x20 && v < 0x85 { return false }   // 最常见的 ASCII 可见字符
+        if v >= 0x4E00 && v <= 0x9FFF { return false } // 常用汉字
+        switch v {
+        case 0x09...0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000:
+            return true
+        default:
+            return false
+        }
     }
 }
 
