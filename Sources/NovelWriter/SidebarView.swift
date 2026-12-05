@@ -31,16 +31,21 @@ struct SidebarView: View {
                 .listStyle(.sidebar)
                 .overlay { if filteredChapters.isEmpty { Text("没有匹配的章节").foregroundStyle(.secondary) } }
             } else {
+            let targets = store.manifest.volumes.map { VolumeRef(id: $0.id, title: $0.title) }
             List(selection: $store.selectedChapterID) {
                 ForEach(store.manifest.volumes) { volume in
                     Section {
-                        ForEach(volume.chapters) { ch in
-                            ChapterRow(store: store, chapter: ch)
+                        // 每行只拿自己需要的值，并且可比较：切章、保存时没变的行整行跳过，
+                        // 连右键菜单都不重建（200 多章时这是切章最大的开销）
+                        ForEach(Array(volume.chapters.enumerated()), id: \.element.id) { ci, ch in
+                            ChapterRow(store: store, chapter: ch,
+                                       isRenaming: store.renamingID == ch.id,
+                                       count: store.stats.counts[ch.id] ?? 0,
+                                       canMerge: ci + 1 < volume.chapters.count,
+                                       volumeID: volume.id,
+                                       moveTargets: targets)
+                                .equatable()
                                 .tag(ch.id)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .onDrag { NSItemProvider(object: ("chapter:" + ch.id.uuidString) as NSString) }
-                                .contextMenu { chapterMenu(ch, in: volume) }
                         }
                         .onInsert(of: [UTType.plainText]) { index, providers in
                             acceptDrop(providers, volume: volume.id, index: index)
@@ -95,21 +100,6 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func chapterMenu(_ ch: ChapterMeta, in volume: Volume) -> some View {
-        Button("重命名") { store.renamingID = ch.id }
-        Button("在下方新建章节") { store.selectedChapterID = ch.id; store.addChapter() }
-        Menu("移动到") {
-            ForEach(store.manifest.volumes.filter { $0.id != volume.id }) { v in
-                Button(v.title) { store.moveChapter(ch.id, toVolume: v.id) }
-            }
-        }
-        Button("与下一章合并") { store.mergeWithNext(ch.id) }
-            .disabled(!store.canMergeWithNext(ch.id))
-        Divider()
-        Button("删除（移到回收站）", role: .destructive) { store.deleteChapter(ch.id) }
-    }
-
-    @ViewBuilder
     private func volumeMenu(_ v: Volume) -> some View {
         Button("重命名卷") { store.renamingID = v.id }
         Button("在此卷新建章节") { store.addChapter(inVolume: v.id) }
@@ -120,12 +110,37 @@ struct SidebarView: View {
     }
 }
 
-private struct ChapterRow: View {
-    @ObservedObject var store: BookStore
+struct VolumeRef: Hashable {
+    let id: UUID
+    let title: String
+}
+
+/// 章节行：不订阅整个 store，只比较自己的输入。没变的行 SwiftUI 直接跳过。
+private struct ChapterRow: View, Equatable {
+    let store: BookStore
     let chapter: ChapterMeta
+    let isRenaming: Bool
+    let count: Int
+    let canMerge: Bool
+    let volumeID: UUID
+    let moveTargets: [VolumeRef]
+
+    static func == (a: ChapterRow, b: ChapterRow) -> Bool {
+        a.chapter == b.chapter && a.isRenaming == b.isRenaming && a.count == b.count
+            && a.canMerge == b.canMerge && a.volumeID == b.volumeID && a.moveTargets == b.moveTargets
+    }
 
     var body: some View {
-        if store.renamingID == chapter.id {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onDrag { NSItemProvider(object: ("chapter:" + chapter.id.uuidString) as NSString) }
+            .contextMenu { menu }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isRenaming {
             RenameField(initial: chapter.title) { store.rename(chapter.id, to: $0); store.renamingID = nil }
         } else {
             HStack(spacing: 4) {
@@ -133,13 +148,29 @@ private struct ChapterRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 // 每章字数（网文章节常卡 2000～4000 字）；正在写的这章看底部状态栏的实时字数
-                if let n = store.stats.counts[chapter.id], n > 0 {
-                    Text(n >= 10000 ? String(format: "%.1f万", Double(n) / 10000) : "\(n)")
+                if count > 0 {
+                    Text(count >= 10000 ? String(format: "%.1f万", Double(count) / 10000) : "\(count)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        let id = chapter.id
+        Button("重命名") { store.renamingID = id }
+        Button("在下方新建章节") { store.selectedChapterID = id; store.addChapter() }
+        Menu("移动到") {
+            ForEach(moveTargets.filter { $0.id != volumeID }, id: \.id) { v in
+                Button(v.title) { store.moveChapter(id, toVolume: v.id) }
+            }
+        }
+        Button("与下一章合并") { store.mergeWithNext(id) }
+            .disabled(!canMerge)
+        Divider()
+        Button("删除（移到回收站）", role: .destructive) { store.deleteChapter(id) }
     }
 }
 

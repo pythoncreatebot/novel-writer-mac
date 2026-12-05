@@ -220,15 +220,10 @@ final class PerformanceTests: XCTestCase {
 
     // MARK: 界面（SwiftUI 左侧章节列表 + 右侧资料栏）
 
-    /// 切章时左侧 200 章的列表和右侧资料栏要跟着刷新，这部分 SwiftUI 的开销
-    func test8_SidebarAndInspectorOnSwitch() throws {
-        let store = BookStore(folder: book.folder, defaultTitle: "测试大书")
-        let root = HStack(spacing: 0) {
-            SidebarView(store: store).frame(width: 240)
-            InspectorView(store: store, notes: store.notes).frame(width: 300)
-        }
-        let host = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 860), styleMask: [.titled],
+    /// 把一个 SwiftUI 视图放进窗口，测切章时它的刷新耗时
+    private func measureSwitch<V: View>(_ label: String, store: BookStore, _ view: V, width: CGFloat) -> Perf.Stats {
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 860), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -249,15 +244,21 @@ final class PerformanceTests: XCTestCase {
             })
         }
         let s = Perf.Stats(samples: samples)
-        Perf.report("切章时界面刷新（章节列表 200 章 + 资料栏）", s.summary)
-        // 统计数字变化（打字时每 0.25 秒一次）引起的刷新
-        var counts: [Double] = []
-        for i in 0..<40 {
-            counts.append(Perf.ms {
-                store.stats.currentChapter = 1000 + i
-                settle()
-            })
-        }
-        Perf.report("字数变化时界面刷新", Perf.Stats(samples: counts).summary)
+        Perf.report(label, s.summary)
+        return s
+    }
+
+    /// 切章时左侧 200 章的列表和右侧资料栏要跟着刷新，这部分 SwiftUI 的开销
+    func test8_SidebarAndInspectorOnSwitch() throws {
+        let store = BookStore(folder: book.folder, defaultTitle: "测试大书")
+        _ = measureSwitch("切章时界面刷新·章节列表（200 章）", store: store,
+                          SidebarView(store: store).frame(width: 240), width: 240)
+        _ = measureSwitch("切章时界面刷新·资料栏", store: store,
+                          InspectorView(store: store, notes: store.notes).frame(width: 300), width: 300)
+        let both = measureSwitch("切章时界面刷新（章节列表 200 章 + 资料栏）", store: store, HStack(spacing: 0) {
+            SidebarView(store: store).frame(width: 240)
+            InspectorView(store: store, notes: store.notes).frame(width: 300)
+        }, width: 540)
+        XCTAssertLessThan(both.avg, 200)
     }
 }
