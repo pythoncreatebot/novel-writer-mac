@@ -182,6 +182,18 @@ enum SelfTest {
         app.toggleFocus()
         await sleep(2.5)
 
+        // 备份与恢复：备份到临时目录的流程用 copyBookIntoLibrary 验证
+        let fakeBackup = outDir.appendingPathComponent("backup-sim/自检测试书/2026-12-05", isDirectory: true)
+        try? fm.createDirectory(at: fakeBackup.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.copyItem(at: store.folder, to: fakeBackup)
+        if let restored = try? AppModel.copyBookIntoLibrary(fakeBackup) {
+            let chapterFiles = (try? fm.contentsOfDirectory(atPath: restored.appendingPathComponent("chapters").path)) ?? []
+            check("从备份恢复成新书", restored.lastPathComponent.contains("恢复") && !chapterFiles.isEmpty, restored.lastPathComponent)
+            try? fm.removeItem(at: outDir.appendingPathComponent("backup-sim"))
+        } else {
+            check("从备份恢复成新书", false)
+        }
+
         // 11. 大书性能：50 万字
         await perf(app: app)
         await shot("06-五十万字书")

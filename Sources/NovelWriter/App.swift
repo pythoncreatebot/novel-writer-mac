@@ -257,7 +257,10 @@ struct AppCommands: Commands {
                 ForEach(app.books, id: \.self) { url in
                     Button(app.title(of: url)) { app.open(url) }
                 }
+                Divider()
+                Button("打开其他位置的书稿…") { app.openOtherFolder() }
             }
+            Button("从 iCloud 备份恢复…") { app.restoreFromBackup() }
             Button("导入书稿（TXT / Word）…") { app.showImport = true }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("重命名这本书…") { app.showRenameBook = true }
