@@ -261,4 +261,52 @@ final class PerformanceTests: XCTestCase {
         }, width: 540)
         XCTAssertLessThan(both.avg, 200)
     }
+
+    /// 整个主窗口（工具栏、左侧列表、编辑器、资料栏、状态栏）切章的耗时，
+    /// 并在连续切章时用系统的 sample 工具抓一份调用栈，找出真正的热点
+    func test9_FullWindowSwitch() throws {
+        let app = AppModel()
+        app.open(book.folder)
+        let store = app.store
+        let host = NSHostingView(rootView: RootView(app: app).frame(width: 1360, height: 860))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func settle() {
+            RunLoop.main.run(until: Date())
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        for _ in 0..<5 { settle() }
+        var samples: [Double] = []
+        for i in 0..<40 {
+            let id = book.chapterIDs[(i * 7 + 3) % book.chapterIDs.count]
+            samples.append(Perf.ms {
+                store.selectedChapterID = id
+                settle()
+            })
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        Perf.report("切章·整个主窗口（列表+编辑器+资料栏+工具栏）", Perf.Stats(samples: samples).summary)
+
+        // 抓调用栈：后台起 sample，主线程连续切章 3 秒
+        guard let dir = ProcessInfo.processInfo.environment["PERF_REPORT"].map({ URL(fileURLWithPath: $0).deletingLastPathComponent() }) else { return }
+        let out = dir.appendingPathComponent("profile-switch.txt")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+        p.arguments = [String(ProcessInfo.processInfo.processIdentifier), "3", "1", "-mayDie", "-file", out.path]
+        try? p.run()
+        let end = Date().addingTimeInterval(3.5)
+        var i = 0
+        while Date() < end {
+            store.selectedChapterID = book.chapterIDs[(i * 13 + 5) % book.chapterIDs.count]
+            settle()
+            i += 1
+        }
+        p.waitUntilExit()
+        Perf.report("调用栈采样", "\(i) 次切章，见 profile-switch.txt")
+    }
 }
