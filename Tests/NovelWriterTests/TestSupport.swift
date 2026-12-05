@@ -108,7 +108,7 @@ final class EditorHarness {
     static let format = EditorFormat(fontFamily: "Songti SC", fontSize: 18, lineHeight: 1.8, paragraphSpacing: 10,
                                      indentChars: 2, theme: .paper, columnWidth: 760)
 
-    init(store: BookStore, size: NSSize = NSSize(width: 1000, height: 800)) {
+    init(store: BookStore, size: NSSize = NSSize(width: 1000, height: 600)) {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         app.activate(ignoringOtherApps: true)
@@ -123,6 +123,8 @@ final class EditorHarness {
         scroll.frame = window.contentView!.bounds
         store.flushHandler = { [weak coordinator, weak store] in coordinator?.flush(); store?.drainIO() }
         coordinator.apply(format: Self.format, typewriter: false)
+        // 整个窗口放在屏幕可见区里：CI 虚拟机屏幕小，窗口出界时 AppKit 的可视区计算会被裁掉一截
+        if let vf = NSScreen.main?.visibleFrame { window.setFrameTopLeftPoint(NSPoint(x: vf.minX, y: vf.maxY)) }
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         window.makeFirstResponder(textView)
