@@ -164,6 +164,13 @@ enum SelfTest {
         let web = (try? String(contentsOf: outDir.appendingPathComponent("export/自检测试书-webTxt.txt"), encoding: .utf8)) ?? ""
         check("网文格式段首全角空格", web.contains("\u{3000}\u{3000}雨下了一整夜"))
 
+        renderPDF(outDir.appendingPathComponent("export/自检测试书-pdf.pdf"), name: "10-PDF导出")
+
+        // 弹窗截图
+        app.showSearch = true; await sleep(1.2); await shotSheet("07-全书搜索替换"); app.showSearch = false; await sleep(0.8)
+        app.showHistory = true; await sleep(1.2); await shotSheet("08-历史版本"); app.showHistory = false; await sleep(0.8)
+        app.showExport = true; await sleep(1.2); await shotSheet("09-导出"); app.showExport = false; await sleep(0.8)
+
         // 10. 主题与专注模式
         UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme)
         await sleep(0.8)
@@ -287,6 +294,41 @@ enum SelfTest {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
+        }
+    }
+
+    private static func shotSheet(_ name: String) async {
+        guard let sheet = window?.attachedSheet, let view = sheet.contentView?.superview ?? sheet.contentView else {
+            check("弹窗 \(name)", false, "没有弹出")
+            return
+        }
+        check("弹窗 \(name)", true)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
+        }
+    }
+
+    /// 把 PDF 第一页渲染成 PNG，检查排版和页脚
+    private static func renderPDF(_ url: URL, name: String) {
+        guard let data = try? Data(contentsOf: url), let rep = NSPDFImageRep(data: data) else {
+            check("PDF 可读", false); return
+        }
+        check("PDF 可读", rep.pageCount >= 1, "\(rep.pageCount) 页")
+        rep.currentPage = 0
+        let size = NSSize(width: rep.bounds.width * 1.5, height: rep.bounds.height * 1.5)
+        guard let bmp = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bmp)
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        rep.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        if let png = bmp.representation(using: .png, properties: [:]) {
             try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
         }
     }

@@ -303,7 +303,11 @@ enum Exporter {
         info.isVerticallyCentered = false
 
         let width = pageW - marginX * 2
-        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        let tv = PDFPageTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        tv.footer = book.title
+        // 固定排版宽度：画页脚时会临时改视图尺寸，不能让文字跟着重排
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         tv.textContainerInset = .zero
         tv.textContainer?.lineFragmentPadding = 0
         tv.isVerticallyResizable = true
@@ -317,6 +321,32 @@ enum Exporter {
         op.showsPrintPanel = false
         op.showsProgressPanel = false
         if !op.run() { throw CocoaError(.fileWriteUnknown) }
+    }
+}
+
+/// 打印到 PDF 时在页脚画书名和页码
+final class PDFPageTextView: NSTextView {
+    var footer = ""
+
+    override func drawPageBorder(with borderSize: NSSize) {
+        super.drawPageBorder(with: borderSize)
+        guard let op = NSPrintOperation.current else { return }
+        let page = op.currentPage
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: EditorFormat.font(family: "Songti SC", size: 9),
+            .foregroundColor: NSColor.darkGray,
+        ]
+        let text = NSAttributedString(string: "\(footer)  ·  \(page)", attributes: attrs)
+        let size = text.size()
+        let saved = frame
+        // drawPageBorder 在整页坐标系下绘制
+        setFrameOrigin(.zero)
+        setFrameSize(borderSize)
+        lockFocus()
+        text.draw(at: NSPoint(x: (borderSize.width - size.width) / 2, y: borderSize.height - 40)) // 视图是翻转坐标，靠下
+        unlockFocus()
+        setFrameOrigin(saved.origin)
+        setFrameSize(saved.size)
     }
 }
 
