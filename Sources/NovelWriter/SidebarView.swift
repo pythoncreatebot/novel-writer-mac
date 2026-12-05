@@ -1,0 +1,142 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// 左侧卷/章列表：书稿的主结构
+struct SidebarView: View {
+    @ObservedObject var store: BookStore
+    @State private var confirmDeleteVolume: Volume?
+    @State private var dropTargetVolume: UUID?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            List(selection: $store.selectedChapterID) {
+                ForEach(store.manifest.volumes) { volume in
+                    Section {
+                        ForEach(volume.chapters) { ch in
+                            ChapterRow(store: store, chapter: ch)
+                                .tag(ch.id)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .onDrag { NSItemProvider(object: ("chapter:" + ch.id.uuidString) as NSString) }
+                                .contextMenu { chapterMenu(ch, in: volume) }
+                        }
+                        .onInsert(of: [UTType.plainText]) { index, providers in
+                            acceptDrop(providers, volume: volume.id, index: index)
+                        }
+                    } header: {
+                        VolumeHeader(store: store, volume: volume)
+                            .contextMenu { volumeMenu(volume) }
+                            .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
+                                acceptDrop(providers, volume: volume.id, index: volume.chapters.count)
+                                return true
+                            }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+
+            Divider()
+            HStack(spacing: 12) {
+                Button { store.addChapter() } label: { Label("新章节", systemImage: "doc.badge.plus") }
+                    .help("新建章节 ⌘N")
+                Button { store.addVolume() } label: { Label("新卷", systemImage: "folder.badge.plus") }
+                    .help("新建卷 ⇧⌘N")
+                Spacer()
+            }
+            .buttonStyle(.borderless)
+            .labelStyle(.titleAndIcon)
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .alert("删除整卷？", isPresented: Binding(get: { confirmDeleteVolume != nil }, set: { if !$0 { confirmDeleteVolume = nil } }),
+               presenting: confirmDeleteVolume) { v in
+            Button("移到回收站", role: .destructive) { store.deleteVolume(v.id) }
+            Button("取消", role: .cancel) {}
+        } message: { v in
+            Text("「\(v.title)」中的 \(v.chapters.count) 个章节会移到回收站，可以恢复。")
+        }
+    }
+
+    private func acceptDrop(_ providers: [NSItemProvider], volume: UUID, index: Int) {
+        for p in providers {
+            _ = p.loadObject(ofClass: NSString.self) { obj, _ in
+                guard let s = obj as? String, s.hasPrefix("chapter:"),
+                      let id = UUID(uuidString: String(s.dropFirst(8))) else { return }
+                Task { @MainActor in store.insertChapter(id, intoVolume: volume, at: index) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func chapterMenu(_ ch: ChapterMeta, in volume: Volume) -> some View {
+        Button("重命名") { store.renamingID = ch.id }
+        Button("在下方新建章节") { store.selectedChapterID = ch.id; store.addChapter() }
+        Menu("移动到") {
+            ForEach(store.manifest.volumes.filter { $0.id != volume.id }) { v in
+                Button(v.title) { store.moveChapter(ch.id, toVolume: v.id) }
+            }
+        }
+        Divider()
+        Button("删除（移到回收站）", role: .destructive) { store.deleteChapter(ch.id) }
+    }
+
+    @ViewBuilder
+    private func volumeMenu(_ v: Volume) -> some View {
+        Button("重命名卷") { store.renamingID = v.id }
+        Button("在此卷新建章节") { store.addChapter(inVolume: v.id) }
+        Button("上移") { store.moveVolume(v.id, by: -1) }
+        Button("下移") { store.moveVolume(v.id, by: 1) }
+        Divider()
+        Button("删除整卷…", role: .destructive) { confirmDeleteVolume = v }
+    }
+}
+
+private struct ChapterRow: View {
+    @ObservedObject var store: BookStore
+    let chapter: ChapterMeta
+
+    var body: some View {
+        if store.renamingID == chapter.id {
+            RenameField(initial: chapter.title) { store.rename(chapter.id, to: $0); store.renamingID = nil }
+        } else {
+            Text(chapter.title)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct VolumeHeader: View {
+    @ObservedObject var store: BookStore
+    let volume: Volume
+
+    var body: some View {
+        if store.renamingID == volume.id {
+            RenameField(initial: volume.title) { store.rename(volume.id, to: $0); store.renamingID = nil }
+        } else {
+            Text(volume.title)
+                .font(.headline)
+                .onTapGesture(count: 2) { store.renamingID = volume.id }
+        }
+    }
+}
+
+private struct RenameField: View {
+    let initial: String
+    let commit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("名称", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .onAppear {
+                text = initial
+                DispatchQueue.main.async { focused = true }
+            }
+            .onSubmit { commit(text) }
+            .onExitCommand { commit(initial) }
+            .onChange(of: focused) { f in if !f { commit(text) } }
+    }
+}

@@ -1,0 +1,35 @@
+name: Build macOS app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
+      - name: Build app
+        env:
+          VERSION: 0.1.${{ github.run_number }}
+          BUILD: ${{ github.run_number }}
+        run: ./scripts/build_app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovelWriter-0.1.${{ github.run_number }}
+          path: build/NovelWriter-*.zip
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.1.${{ github.run_number }}"
+          gh release create "$TAG" build/NovelWriter-*.zip \
+            --title "小说写作 $TAG" \
+            --notes "下载 zip，解压后把“小说写作.app”拖进“应用程序”。第一次打开：右键 → 打开（应用未签名）。" \
+            --target "${{ github.sha }}"

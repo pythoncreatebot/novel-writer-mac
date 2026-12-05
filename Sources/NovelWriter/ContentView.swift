@@ -1,0 +1,258 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct RootView: View {
+    @ObservedObject var app: AppModel
+
+    var body: some View {
+        ContentView(app: app, store: app.store)
+            .id(ObjectIdentifier(app.store))
+    }
+}
+
+struct ContentView: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var store: BookStore
+
+    @AppStorage(Pref.fontFamily) private var fontFamily = "Songti SC"
+    @AppStorage(Pref.fontSize) private var fontSize = 18.0
+    @AppStorage(Pref.lineHeight) private var lineHeight = 1.8
+    @AppStorage(Pref.paragraphSpacing) private var paragraphSpacing = 10.0
+    @AppStorage(Pref.indentChars) private var indentChars = 2.0
+    @AppStorage(Pref.theme) private var theme = EditorTheme.paper.rawValue
+    @AppStorage(Pref.columnWidth) private var columnWidth = 760.0
+    @AppStorage(Pref.typewriter) private var typewriter = false
+    @AppStorage(Pref.showInspector) private var showInspector = true
+
+    @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var showFormat = false
+
+    private var format: EditorFormat {
+        EditorFormat(fontFamily: fontFamily, fontSize: fontSize, lineHeight: lineHeight,
+                     paragraphSpacing: paragraphSpacing, indentChars: indentChars,
+                     theme: EditorTheme(rawValue: theme) ?? .paper, columnWidth: columnWidth)
+    }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            SidebarView(store: store)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 380)
+        } detail: {
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    EditorView(store: store,
+                               chapterID: store.selectedChapterID,
+                               reloadToken: store.reloadToken,
+                               format: format,
+                               typewriter: typewriter || app.focusMode)
+                    if !app.focusMode {
+                        StatusBar(stats: store.stats, theme: format.theme)
+                    }
+                }
+                if showInspector && !app.focusMode {
+                    Divider()
+                    InspectorView(store: store, notes: store.notes)
+                        .frame(width: 300)
+                }
+            }
+            .background(Color(nsColor: format.theme.background))
+        }
+        .navigationTitle(store.selectedChapterID.flatMap { store.chapter($0)?.title } ?? store.manifest.title)
+        .navigationSubtitle(store.manifest.title)
+        .toolbar { toolbar }
+        .onChange(of: app.focusMode) { focus in
+            withAnimation(.easeInOut(duration: 0.2)) { columns = focus ? .detailOnly : .all }
+        }
+        .sheet(isPresented: $app.showSearch) { SearchSheet(store: store) }
+        .sheet(isPresented: $app.showTrash) { TrashSheet(store: store) }
+        .sheet(isPresented: $app.showExport) { ExportSheet(app: app, store: store) }
+        .sheet(isPresented: $app.showHistory) {
+            if let id = store.selectedChapterID {
+                HistorySheet(store: store, chapterID: id)
+            } else {
+                Text("未选择章节").padding(40)
+            }
+        }
+        .sheet(isPresented: $app.showNewBook) {
+            NameSheet(title: "新建书", placeholder: "书名", initial: "", action: "创建") { app.newBook(title: $0) }
+        }
+        .sheet(isPresented: $app.showRenameBook) {
+            NameSheet(title: "重命名这本书", placeholder: "书名", initial: store.manifest.title, action: "确定") { app.renameBook($0) }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Menu {
+                ForEach(app.books, id: \.self) { url in
+                    Button {
+                        app.open(url)
+                    } label: {
+                        if url == store.folder { Label(app.title(of: url), systemImage: "checkmark") } else { Text(app.title(of: url)) }
+                    }
+                }
+                Divider()
+                Button("新建书…") { app.showNewBook = true }
+                Button("重命名这本书…") { app.showRenameBook = true }
+            } label: {
+                Label("书架", systemImage: "books.vertical")
+            }
+            .help("切换或新建书")
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { store.addChapter() } label: { Label("新章节", systemImage: "square.and.pencil") }
+                .help("新建章节 ⌘N")
+            Button { app.showSearch = true } label: { Label("搜索替换", systemImage: "magnifyingglass") }
+                .help("全书搜索替换 ⇧⌘F")
+            Button { showFormat.toggle() } label: { Label("排版", systemImage: "textformat.size") }
+                .help("字体、字号、行距、背景")
+                .popover(isPresented: $showFormat, arrowEdge: .bottom) {
+                    FormatControls().padding(16).frame(width: 340)
+                }
+            Button { app.toggleFocus() } label: {
+                Label("专注", systemImage: app.focusMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }
+            .help("专注模式 ⇧⌘↩")
+            Menu {
+                Button("本章历史版本…") { app.showHistory = true }
+                Button("回收站…") { app.showTrash = true }
+                Divider()
+                Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb() }
+                Button("导出…") { app.showExport = true }
+                Divider()
+                Toggle("打字机滚动", isOn: $typewriter)
+                Button("立即备份到 iCloud 云盘") { app.backup(silent: false) }
+            } label: {
+                Label("更多", systemImage: "ellipsis.circle")
+            }
+            Button { showInspector.toggle() } label: { Label("资料栏", systemImage: "sidebar.right") }
+                .help("设定库、大纲、统计 ⌥⌘0")
+        }
+    }
+}
+
+// MARK: - 底部状态栏
+
+struct StatusBar: View {
+    @ObservedObject var stats: StatsStore
+    let theme: EditorTheme
+    @AppStorage(Pref.dailyGoal) private var goal = 3000
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text("本章 \(stats.currentChapter.formatted()) 字")
+            Text("全书 \(stats.total.formatted()) 字")
+            Spacer()
+            Text("今日 \(max(0, stats.today).formatted()) / \(goal.formatted())")
+            ProgressView(value: min(1, Double(max(0, stats.today)) / Double(max(1, goal))))
+                .frame(width: 90)
+                .tint(stats.today >= goal ? .green : .accentColor)
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(Color(nsColor: theme.text).opacity(0.6))
+        .padding(.horizontal, 16)
+        .frame(height: 26)
+        .background(Color(nsColor: theme.background))
+    }
+}
+
+// MARK: - 导出
+
+struct ExportSheet: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var store: BookStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var format: ExportFormat = .webTxt
+    @State private var includeVolumes = true
+    @State private var allVolumes = true
+    @State private var chosen: Set<UUID> = []
+    @State private var message = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("导出").font(.headline)
+            Picker("格式", selection: $format) {
+                ForEach(ExportFormat.allCases) { f in Text(f.label).tag(f) }
+            }
+            .pickerStyle(.radioGroup)
+            Toggle("包含卷名", isOn: $includeVolumes)
+            Toggle("导出全书", isOn: $allVolumes)
+            if !allVolumes {
+                ScrollView {
+                    VStack(alignment: .leading) {
+                        ForEach(store.manifest.volumes) { v in
+                            Toggle(v.title, isOn: Binding(get: { chosen.contains(v.id) },
+                                                          set: { if $0 { chosen.insert(v.id) } else { chosen.remove(v.id) } }))
+                        }
+                    }
+                }
+                .frame(maxHeight: 140)
+            }
+            if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.secondary) }
+            HStack {
+                Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb(); message = "已复制到剪贴板，可直接粘贴到作者后台。" }
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("导出…") { runExport() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!allVolumes && chosen.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+
+    private func runExport() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = store.manifest.title + "." + format.ext
+        if let type = UTType(filenameExtension: format.ext) { panel.allowedContentTypes = [type] }
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let book = Exporter.makeBook(store, volumeIDs: allVolumes ? nil : chosen, includeVolumeTitles: includeVolumes)
+        do {
+            try Exporter.export(book, format: format, to: url)
+            message = "已导出：\(url.lastPathComponent)"
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            message = "导出失败：\(error.localizedDescription)"
+        }
+    }
+}
+
+// MARK: - 输入名称
+
+struct NameSheet: View {
+    let title: String
+    let placeholder: String
+    let initial: String
+    let action: String
+    let commit: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(submit)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(action, action: submit).keyboardShortcut(.defaultAction)
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
+        .onAppear { text = initial }
+    }
+
+    private func submit() {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        commit(text)
+        dismiss()
+    }
+}

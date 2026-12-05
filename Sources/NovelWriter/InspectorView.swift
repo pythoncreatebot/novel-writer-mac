@@ -1,0 +1,309 @@
+import SwiftUI
+
+/// 右侧资料栏：设定库 / 大纲与伏笔线 / 字数统计
+struct InspectorView: View {
+    @ObservedObject var store: BookStore
+    @ObservedObject var notes: NotesStore
+    @State private var tab = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) {
+                Text("设定库").tag(0)
+                Text("大纲").tag(1)
+                Text("统计").tag(2)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(10)
+            Divider()
+            switch tab {
+            case 0: CodexPanel(store: store, notes: notes)
+            case 1: OutlinePanel(store: store, notes: notes)
+            default: StatsPanel(stats: store.stats)
+            }
+        }
+        .frame(minWidth: 260, idealWidth: 300, maxWidth: 420)
+        .background(.background)
+    }
+}
+
+// MARK: - 设定库
+
+private struct CodexPanel: View {
+    @ObservedObject var store: BookStore
+    @ObservedObject var notes: NotesStore
+    @State private var kind: CodexKind = .character
+    @State private var query = ""
+    @State private var selected: UUID?
+
+    private var filtered: [CodexEntry] {
+        notes.data.codex.filter { e in
+            e.kind == kind && (query.isEmpty || e.name.localizedCaseInsensitiveContains(query)
+                               || e.detail.localizedCaseInsensitiveContains(query))
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                ForEach(CodexKind.allCases) { k in
+                    Button { kind = k; selected = nil } label: {
+                        Label(k.label, systemImage: k.symbol)
+                            .labelStyle(.titleOnly)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+                Button { add() } label: { Image(systemName: "plus") }
+                    .buttonStyle(.borderless)
+                    .help("新增\(kind.label)")
+            }
+            .padding(.horizontal, 10).padding(.top, 8)
+            TextField("搜索\(kind.label)", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .padding(10)
+
+            if let id = selected, let idx = notes.data.codex.firstIndex(where: { $0.id == id }) {
+                CodexEditor(store: store, notes: notes, entry: $notes.data.codex[idx]) { selected = nil }
+            } else if filtered.isEmpty {
+                Spacer()
+                Text(query.isEmpty ? "还没有\(kind.label)，点右上角 + 新增" : "没有匹配的条目")
+                    .foregroundStyle(.secondary).font(.callout)
+                Spacer()
+            } else {
+                List(filtered) { e in
+                    Button { selected = e.id } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(e.name.isEmpty ? "（未命名）" : e.name).font(.body.weight(.medium))
+                                if e.kind == .foreshadow {
+                                    Text(e.resolved ? "已回收" : "未回收")
+                                        .font(.caption2)
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background((e.resolved ? Color.green : Color.orange).opacity(0.2), in: Capsule())
+                                }
+                            }
+                            if !e.detail.isEmpty {
+                                Text(e.detail).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, 2)
+                }
+                .listStyle(.plain)
+            }
+        }
+    }
+
+    private func add() {
+        var e = CodexEntry(kind: kind, name: "")
+        if kind == .foreshadow { e.plantedChapter = store.selectedChapterID }
+        notes.data.codex.append(e)
+        notes.scheduleSave()
+        query = ""
+        selected = e.id
+    }
+}
+
+private struct CodexEditor: View {
+    @ObservedObject var store: BookStore
+    @ObservedObject var notes: NotesStore
+    @Binding var entry: CodexEntry
+    let close: () -> Void
+    @State private var confirmDelete = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button { close() } label: { Label("返回", systemImage: "chevron.left") }
+                    .buttonStyle(.borderless)
+                Spacer()
+                Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless)
+            }
+            TextField("名称", text: $entry.name)
+                .textFieldStyle(.roundedBorder)
+                .font(.title3)
+            if entry.kind == .foreshadow {
+                Toggle("已回收", isOn: $entry.resolved)
+                chapterPicker("埋下于", selection: $entry.plantedChapter)
+                chapterPicker("回收于", selection: $entry.resolvedChapter)
+            }
+            Text(entry.kind == .character ? "外貌、性格、经历、关系…" : "描述")
+                .font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $entry.detail)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(4)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .padding(10)
+        .onChange(of: entry) { _ in notes.scheduleSave() }
+        .confirmationDialog("删除这个条目？", isPresented: $confirmDelete) {
+            Button("删除", role: .destructive) {
+                let id = entry.id
+                close()
+                notes.data.codex.removeAll { $0.id == id }
+                notes.scheduleSave()
+            }
+        }
+    }
+
+    private func chapterPicker(_ title: String, selection: Binding<UUID?>) -> some View {
+        Picker(title, selection: selection) {
+            Text("未指定").tag(UUID?.none)
+            ForEach(store.manifest.volumes) { v in
+                Section(v.title) {
+                    ForEach(v.chapters) { c in Text(c.title).tag(UUID?.some(c.id)) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 大纲与伏笔线
+
+private struct OutlinePanel: View {
+    @ObservedObject var store: BookStore
+    @ObservedObject var notes: NotesStore
+    @State private var mode = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $mode) {
+                Text("本章梗概").tag(0)
+                Text("全书大纲").tag(1)
+                Text("伏笔线").tag(2)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .padding(.horizontal, 10).padding(.top, 8)
+
+            switch mode {
+            case 0:
+                if let id = store.selectedChapterID, let ch = store.chapter(id) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(ch.title).font(.headline)
+                        TextEditor(text: notes.synopsisBinding(id))
+                            .scrollContentBackground(.hidden)
+                            .padding(4)
+                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                        Text("写这一章要发生什么、要埋/收哪些伏笔。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                } else {
+                    Spacer(); Text("未选择章节").foregroundStyle(.secondary); Spacer()
+                }
+            case 1:
+                TextEditor(text: Binding(get: { notes.data.outline },
+                                         set: { notes.data.outline = $0; notes.scheduleSave() }))
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                    .padding(10)
+            default:
+                ForeshadowLine(store: store, notes: notes)
+            }
+        }
+    }
+}
+
+/// 按章节顺序列出梗概和伏笔的埋/收，一眼看清哪些伏笔还没收
+private struct ForeshadowLine: View {
+    @ObservedObject var store: BookStore
+    @ObservedObject var notes: NotesStore
+
+    var body: some View {
+        let foreshadows = notes.data.codex.filter { $0.kind == .foreshadow }
+        let open = foreshadows.filter { !$0.resolved }
+        List {
+            if !open.isEmpty {
+                Section("未回收（\(open.count)）") {
+                    ForEach(open) { f in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.name.isEmpty ? "（未命名）" : f.name)
+                            if let p = f.plantedChapter, let ch = store.chapter(p) {
+                                Text("埋于 \(ch.title)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            ForEach(store.manifest.volumes) { v in
+                Section(v.title) {
+                    ForEach(v.chapters) { ch in
+                        let planted = foreshadows.filter { $0.plantedChapter == ch.id }
+                        let resolved = foreshadows.filter { $0.resolvedChapter == ch.id }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(ch.title).font(.body.weight(.medium))
+                            if let s = notes.data.synopses[ch.id], !s.isEmpty {
+                                Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            }
+                            ForEach(planted) { f in
+                                Label(f.name, systemImage: "leaf").font(.caption).foregroundStyle(.orange)
+                            }
+                            ForEach(resolved) { f in
+                                Label(f.name, systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { store.selectedChapterID = ch.id }
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+    }
+}
+
+// MARK: - 统计
+
+private struct StatsPanel: View {
+    @ObservedObject var stats: StatsStore
+    @AppStorage(Pref.dailyGoal) private var goal = 3000
+
+    var body: some View {
+        let days = stats.recentDays(14)
+        let maxV = max(goal, days.map(\.1).max() ?? 1, 1)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                statRow("今日", stats.today, sub: "目标 \(goal)")
+                ProgressView(value: min(1, Double(max(0, stats.today)) / Double(max(goal, 1))))
+                statRow("本章", stats.currentChapter, sub: nil)
+                statRow("全书", stats.total, sub: nil)
+                Stepper(value: $goal, in: 500...30000, step: 500) {
+                    Text("每日目标 \(goal) 字")
+                }
+                Text("近 14 天").font(.headline).padding(.top, 6)
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(days, id: \.0) { d in
+                        VStack(spacing: 2) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(d.1 >= goal ? Color.green.opacity(0.7) : Color.accentColor.opacity(0.55))
+                                .frame(height: max(2, CGFloat(max(0, d.1)) / CGFloat(maxV) * 90))
+                            Text(String(d.0.suffix(2))).font(.system(size: 9)).foregroundStyle(.secondary)
+                        }
+                        .help("\(d.0)：\(d.1) 字")
+                    }
+                }
+                .frame(height: 110, alignment: .bottom)
+                Text("字数按不计空格、计标点的网文口径统计。").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(12)
+        }
+    }
+
+    private func statRow(_ title: String, _ value: Int, sub: String?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).foregroundStyle(.secondary)
+            Spacer()
+            Text(value.formatted()).font(.title3.monospacedDigit())
+            if let sub { Text(sub).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}

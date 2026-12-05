@@ -1,0 +1,372 @@
+import AppKit
+import Foundation
+import UniformTypeIdentifiers
+
+enum ExportFormat: String, CaseIterable, Identifiable {
+    case txt, webTxt, docx, pdf, epub
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .txt: return "纯文本 TXT"
+        case .webTxt: return "网文平台 TXT（段首两全角空格、段间空行）"
+        case .docx: return "Word 文档 DOCX"
+        case .pdf: return "PDF"
+        case .epub: return "电子书 EPUB"
+        }
+    }
+    var ext: String {
+        switch self {
+        case .txt, .webTxt: return "txt"
+        default: return rawValue
+        }
+    }
+}
+
+/// 导出内容：按卷章组织的纯文本
+struct ExportBook {
+    struct Chapter { var title: String; var paragraphs: [String] }
+    struct Part { var title: String; var chapters: [Chapter] }
+    var title: String
+    var parts: [Part]
+    var includeVolumeTitles: Bool
+
+    static func paragraphs(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}"))) }
+            .filter { !$0.isEmpty }
+    }
+}
+
+enum Exporter {
+    @MainActor
+    static func makeBook(_ store: BookStore, volumeIDs: Set<UUID>? = nil, includeVolumeTitles: Bool) -> ExportBook {
+        store.flushHandler?()
+        let parts = store.manifest.volumes
+            .filter { volumeIDs == nil || volumeIDs!.contains($0.id) }
+            .map { v in
+                ExportBook.Part(title: v.title, chapters: v.chapters.map {
+                    ExportBook.Chapter(title: $0.title, paragraphs: ExportBook.paragraphs(store.readChapter($0.id)))
+                })
+            }
+        return ExportBook(title: store.manifest.title, parts: parts, includeVolumeTitles: includeVolumeTitles)
+    }
+
+    @MainActor
+    static func export(_ book: ExportBook, format: ExportFormat, to url: URL) throws {
+        switch format {
+        case .txt: try Data(plainText(book).utf8).write(to: url, options: .atomic)
+        case .webTxt: try Data(webText(book).utf8).write(to: url, options: .atomic)
+        case .docx: try docx(book).write(to: url, options: .atomic)
+        case .epub: try epub(book).write(to: url, options: .atomic)
+        case .pdf: try pdf(book, to: url)
+        }
+    }
+
+    // MARK: TXT
+
+    static func plainText(_ book: ExportBook) -> String {
+        var out = book.title + "\n\n"
+        for part in book.parts {
+            if book.includeVolumeTitles { out += "\n" + part.title + "\n\n" }
+            for ch in part.chapters {
+                out += ch.title + "\n\n"
+                out += ch.paragraphs.joined(separator: "\n") + "\n\n"
+            }
+        }
+        return out
+    }
+
+    /// 网文后台常见格式：章节名单独一行，段首两个全角空格，段与段之间空一行
+    static func webChapter(_ ch: ExportBook.Chapter) -> String {
+        ch.title + "\n\n" + ch.paragraphs.map { "\u{3000}\u{3000}" + $0 }.joined(separator: "\n\n") + "\n"
+    }
+
+    static func webText(_ book: ExportBook) -> String {
+        var out = ""
+        for part in book.parts {
+            if book.includeVolumeTitles { out += part.title + "\n\n\n" }
+            for ch in part.chapters { out += webChapter(ch) + "\n\n" }
+        }
+        return out
+    }
+
+    // MARK: DOCX
+
+    static func xmlEscape(_ s: String) -> String {
+        var r = ""
+        r.reserveCapacity(s.count)
+        for c in s {
+            switch c {
+            case "&": r += "&amp;"
+            case "<": r += "&lt;"
+            case ">": r += "&gt;"
+            case "\"": r += "&quot;"
+            default:
+                // 去掉 XML 不允许的控制字符
+                if let a = c.asciiValue, a < 0x20, a != 0x09 { continue }
+                r.append(c)
+            }
+        }
+        return r
+    }
+
+    static func docx(_ book: ExportBook) -> Data {
+        let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        var body = ""
+        var first = true
+        func heading(_ text: String, style: String) {
+            let brk = first ? "" : "<w:pageBreakBefore/>"
+            first = false
+            body += "<w:p><w:pPr><w:pStyle w:val=\"\(style)\"/>\(brk)</w:pPr><w:r><w:t xml:space=\"preserve\">\(xmlEscape(text))</w:t></w:r></w:p>"
+        }
+        body += "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>\(xmlEscape(book.title))</w:t></w:r></w:p>"
+        for part in book.parts {
+            if book.includeVolumeTitles { heading(part.title, style: "Heading1") }
+            for ch in part.chapters {
+                heading(ch.title, style: "Heading2")
+                for p in ch.paragraphs {
+                    body += "<w:p><w:r><w:t xml:space=\"preserve\">\(xmlEscape(p))</w:t></w:r></w:p>"
+                }
+            }
+        }
+        let document = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="\(w)"><w:body>\(body)<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr></w:body></w:document>
+        """
+        let styles = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:styles xmlns:w="\(w)">
+        <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:rPrDefault>
+        <w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="400" w:lineRule="auto"/><w:ind w:firstLineChars="200" w:firstLine="480"/></w:pPr></w:pPrDefault></w:docDefaults>
+        <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+        <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="center"/><w:ind w:firstLineChars="0" w:firstLine="0"/><w:spacing w:before="1200" w:after="600"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
+        <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:jc w:val="center"/><w:ind w:firstLineChars="0" w:firstLine="0"/><w:spacing w:before="600" w:after="600"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style>
+        <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:jc w:val="center"/><w:ind w:firstLineChars="0" w:firstLine="0"/><w:spacing w:before="360" w:after="360"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
+        </w:styles>
+        """
+        let contentTypes = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>
+        """
+        let rels = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>
+        """
+        let docRels = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>
+        """
+        var zip = ZipWriter()
+        zip.add("[Content_Types].xml", Data(contentTypes.utf8))
+        zip.add("_rels/.rels", Data(rels.utf8))
+        zip.add("word/_rels/document.xml.rels", Data(docRels.utf8))
+        zip.add("word/document.xml", Data(document.utf8))
+        zip.add("word/styles.xml", Data(styles.utf8))
+        return zip.finish()
+    }
+
+    // MARK: EPUB
+
+    static func epub(_ book: ExportBook) -> Data {
+        var zip = ZipWriter()
+        zip.add("mimetype", Data("application/epub+zip".utf8))
+        zip.add("META-INF/container.xml", Data("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+        """.utf8))
+        zip.add("OEBPS/style.css", Data("""
+        body { font-family: "Songti SC", "STSong", "SimSun", serif; line-height: 1.8; margin: 0 5%; }
+        h1 { text-align: center; margin-top: 30%; font-size: 1.6em; }
+        h2 { text-align: center; font-size: 1.3em; margin: 1.5em 0; }
+        p { text-indent: 2em; margin: 0 0 0.6em 0; }
+        .cover { text-align: center; margin-top: 35%; font-size: 2em; text-indent: 0; }
+        """.utf8))
+
+        func page(_ title: String, _ body: String) -> Data {
+            Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE html>
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN" lang="zh-CN">
+            <head><meta charset="UTF-8"/><title>\(xmlEscape(title))</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+            <body>\(body)</body></html>
+            """.utf8)
+        }
+
+        var manifest = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n"
+        var spine = ""
+        var nav = ""
+        var n = 0
+        func addPage(_ title: String, _ body: String) -> String {
+            n += 1
+            let file = "p\(n).xhtml"
+            zip.add("OEBPS/" + file, page(title, body))
+            manifest += "<item id=\"p\(n)\" href=\"\(file)\" media-type=\"application/xhtml+xml\"/>\n"
+            spine += "<itemref idref=\"p\(n)\"/>\n"
+            return file
+        }
+        _ = addPage(book.title, "<p class=\"cover\">\(xmlEscape(book.title))</p>")
+        for part in book.parts {
+            let volFile = book.includeVolumeTitles ? addPage(part.title, "<h1>\(xmlEscape(part.title))</h1>") : nil
+            var chapterNav = ""
+            for ch in part.chapters {
+                let body = "<h2>\(xmlEscape(ch.title))</h2>\n" + ch.paragraphs.map { "<p>\(xmlEscape($0))</p>" }.joined(separator: "\n")
+                let f = addPage(ch.title, body)
+                chapterNav += "<li><a href=\"\(f)\">\(xmlEscape(ch.title))</a></li>\n"
+            }
+            if let volFile {
+                let sub = chapterNav.isEmpty ? "" : "<ol>\n\(chapterNav)</ol>"
+                nav += "<li><a href=\"\(volFile)\">\(xmlEscape(part.title))</a>\(sub)</li>\n"
+            } else {
+                nav += chapterNav
+            }
+        }
+        zip.add("OEBPS/nav.xhtml", Data("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE html>
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN" lang="zh-CN">
+        <head><meta charset="UTF-8"/><title>目录</title></head>
+        <body><nav epub:type="toc" id="toc"><h1>目录</h1><ol>
+        \(nav)</ol></nav></body></html>
+        """.utf8))
+        let modified = ISO8601DateFormatter().string(from: Date())
+        zip.add("OEBPS/content.opf", Data("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="zh-CN">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:identifier id="bookid">urn:uuid:\(UUID().uuidString.lowercased())</dc:identifier>
+        <dc:title>\(xmlEscape(book.title))</dc:title>
+        <dc:language>zh-CN</dc:language>
+        <meta property="dcterms:modified">\(modified)</meta>
+        </metadata>
+        <manifest>
+        \(manifest)</manifest>
+        <spine>
+        \(spine)</spine>
+        </package>
+        """.utf8))
+        return zip.finish()
+    }
+
+    // MARK: PDF
+
+    @MainActor
+    static func pdf(_ book: ExportBook, to url: URL) throws {
+        let pageW: CGFloat = 595, pageH: CGFloat = 842, marginX: CGFloat = 64, marginY: CGFloat = 72
+        let bodyFont = EditorFormat.font(family: "Songti SC", size: 12)
+        let titleFont = NSFontManager.shared.convert(EditorFormat.font(family: "Songti SC", size: 17), toHaveTrait: .boldFontMask)
+        let body = NSMutableParagraphStyle()
+        body.lineHeightMultiple = 1.6
+        body.paragraphSpacing = 5
+        body.firstLineHeadIndent = 24
+        let center = NSMutableParagraphStyle()
+        center.alignment = .center
+        center.paragraphSpacingBefore = 18
+        center.paragraphSpacing = 18
+
+        let out = NSMutableAttributedString()
+        func add(_ s: String, font: NSFont, style: NSParagraphStyle) {
+            out.append(NSAttributedString(string: s + "\n", attributes: [.font: font, .paragraphStyle: style, .foregroundColor: NSColor.black]))
+        }
+        add(book.title, font: NSFontManager.shared.convert(titleFont, toSize: 26), style: center)
+        for part in book.parts {
+            if book.includeVolumeTitles { add(part.title, font: NSFontManager.shared.convert(titleFont, toSize: 20), style: center) }
+            for ch in part.chapters {
+                add(ch.title, font: titleFont, style: center)
+                for p in ch.paragraphs { add(p, font: bodyFont, style: body) }
+            }
+        }
+
+        let info = NSPrintInfo(dictionary: [NSPrintInfo.AttributeKey.jobSavingURL: url])
+        info.jobDisposition = .save
+        info.paperSize = NSSize(width: pageW, height: pageH)
+        info.topMargin = marginY
+        info.bottomMargin = marginY
+        info.leftMargin = marginX
+        info.rightMargin = marginX
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isHorizontallyCentered = false
+        info.isVerticallyCentered = false
+
+        let width = pageW - marginX * 2
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        tv.textContainerInset = .zero
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.isVerticallyResizable = true
+        tv.backgroundColor = .white
+        tv.textStorage?.setAttributedString(out)
+        if let lm = tv.layoutManager, let tc = tv.textContainer {
+            lm.ensureLayout(for: tc)
+            tv.setFrameSize(NSSize(width: width, height: lm.usedRect(for: tc).height + 20))
+        }
+        let op = NSPrintOperation(view: tv, printInfo: info)
+        op.showsPrintPanel = false
+        op.showsProgressPanel = false
+        if !op.run() { throw CocoaError(.fileWriteUnknown) }
+    }
+}
+
+// MARK: - 最小 ZIP 写入器（仅存储，不压缩；DOCX/EPUB 都能正常打开）
+
+struct ZipWriter {
+    private var data = Data()
+    private var central = Data()
+    private var count: UInt16 = 0
+
+    private static let crcTable: [UInt32] = (0..<256).map { i -> UInt32 in
+        var c = UInt32(i)
+        for _ in 0..<8 { c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }
+        return c
+    }
+
+    static func crc32(_ d: Data) -> UInt32 {
+        var c: UInt32 = 0xFFFFFFFF
+        d.withUnsafeBytes { (buf: UnsafeRawBufferPointer) in
+            for b in buf { c = crcTable[Int((c ^ UInt32(b)) & 0xFF)] ^ (c >> 8) }
+        }
+        return c ^ 0xFFFFFFFF
+    }
+
+    private static func le16(_ v: UInt16, _ d: inout Data) { d.append(UInt8(v & 0xFF)); d.append(UInt8(v >> 8)) }
+    private static func le32(_ v: UInt32, _ d: inout Data) {
+        for s in stride(from: 0, to: 32, by: 8) { d.append(UInt8((v >> UInt32(s)) & 0xFF)) }
+    }
+
+    mutating func add(_ name: String, _ content: Data) {
+        let nameData = Data(name.utf8)
+        let crc = Self.crc32(content)
+        let size = UInt32(content.count)
+        let offset = UInt32(data.count)
+        let time: UInt16 = 0, date: UInt16 = (46 << 9) | (1 << 5) | 1 // 2026-01-01
+
+        Self.le32(0x04034b50, &data)
+        Self.le16(20, &data); Self.le16(0x0800, &data); Self.le16(0, &data)
+        Self.le16(time, &data); Self.le16(date, &data)
+        Self.le32(crc, &data); Self.le32(size, &data); Self.le32(size, &data)
+        Self.le16(UInt16(nameData.count), &data); Self.le16(0, &data)
+        data.append(nameData)
+        data.append(content)
+
+        Self.le32(0x02014b50, &central)
+        Self.le16(20, &central); Self.le16(20, &central); Self.le16(0x0800, &central); Self.le16(0, &central)
+        Self.le16(time, &central); Self.le16(date, &central)
+        Self.le32(crc, &central); Self.le32(size, &central); Self.le32(size, &central)
+        Self.le16(UInt16(nameData.count), &central); Self.le16(0, &central); Self.le16(0, &central)
+        Self.le16(0, &central); Self.le16(0, &central); Self.le32(0, &central)
+        Self.le32(offset, &central)
+        central.append(nameData)
+        count += 1
+    }
+
+    func finish() -> Data {
+        var out = data
+        out.append(central)
+        Self.le32(0x06054b50, &out)
+        Self.le16(0, &out); Self.le16(0, &out)
+        Self.le16(count, &out); Self.le16(count, &out)
+        Self.le32(UInt32(central.count), &out)
+        Self.le32(UInt32(data.count), &out)
+        Self.le16(0, &out)
+        return out
+    }
+}
