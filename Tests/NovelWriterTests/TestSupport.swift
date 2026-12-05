@@ -164,7 +164,7 @@ enum Perf {
 
     struct Stats {
         let samples: [Double]
-        var avg: Double { samples.reduce(0, +) / Double(max(1, samples.count)) }
+        var avg: Double { samples.reduce(0, +) / Double(Swift.max(1, samples.count)) }
         func pct(_ p: Double) -> Double {
             guard !samples.isEmpty else { return 0 }
             let s = samples.sorted()
