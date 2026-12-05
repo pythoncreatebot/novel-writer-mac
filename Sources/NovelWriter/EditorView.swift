@@ -119,7 +119,11 @@ struct EditorView: NSViewRepresentable {
             tv.selectedTextAttributes = [.backgroundColor: format.theme.isDark
                 ? NSColor(srgbRed: 0.25, green: 0.32, blue: 0.45, alpha: 1)
                 : NSColor(srgbRed: 0.80, green: 0.86, blue: 0.95, alpha: 1)]
-            tv.appearance = NSAppearance(named: format.theme.isDark ? .darkAqua : .aqua)
+            let look = NSAppearance(named: format.theme.isDark ? .darkAqua : .aqua)
+            tv.appearance = look
+            // 滚动条槽跟着正文背景走，夜间主题右侧不再露出一条浅色
+            tv.enclosingScrollView?.appearance = look
+            tv.enclosingScrollView?.scrollerKnobStyle = format.theme.isDark ? .light : .dark
             tv.font = format.font
             tv.defaultParagraphStyle = format.paragraphStyle
             tv.typingAttributes = attrs
