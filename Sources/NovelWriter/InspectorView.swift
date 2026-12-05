@@ -36,23 +36,43 @@ private struct CodexPanel: View {
     @State private var kind: CodexKind = .character
     @State private var query = ""
     @State private var selected: UUID?
+    /// “本章”：只看当前章节里出现过名字的条目
+    @State private var inChapter = false
+    @State private var chapterText = ""
 
     private var filtered: [CodexEntry] {
         notes.data.codex.filter { e in
-            e.kind == kind && (query.isEmpty || e.name.localizedCaseInsensitiveContains(query)
-                               || e.detail.localizedCaseInsensitiveContains(query))
+            let matchesQuery = query.isEmpty || e.name.localizedCaseInsensitiveContains(query)
+                || e.detail.localizedCaseInsensitiveContains(query)
+            if inChapter {
+                return matchesQuery && !e.name.isEmpty && chapterText.contains(e.name)
+            }
+            return e.kind == kind && matchesQuery
         }
+    }
+
+    private func refreshChapterText() {
+        guard inChapter, let id = store.selectedChapterID else { chapterText = ""; return }
+        store.flushHandler?()
+        chapterText = store.readChapter(id)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
+                Button { inChapter = true; selected = nil; refreshChapterText() } label: {
+                    Text("本章")
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(inChapter ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("本章正文里出现过的人物、地点、伏笔")
                 ForEach(CodexKind.allCases) { k in
-                    Button { kind = k; selected = nil } label: {
+                    Button { kind = k; inChapter = false; selected = nil } label: {
                         Label(k.label, systemImage: k.symbol)
                             .labelStyle(.titleOnly)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
+                            .background(!inChapter && kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -62,7 +82,7 @@ private struct CodexPanel: View {
                     .help("新增\(kind.label)")
             }
             .padding(.horizontal, 10).padding(.top, 8)
-            TextField("搜索\(kind.label)", text: $query)
+            TextField(inChapter ? "搜索本章出现的条目" : "搜索\(kind.label)", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .padding(10)
 
@@ -70,7 +90,8 @@ private struct CodexPanel: View {
                 CodexEditor(store: store, notes: notes, entry: entryBinding(id)) { selected = nil }
             } else if filtered.isEmpty {
                 Spacer()
-                Text(query.isEmpty ? "还没有\(kind.label)，点右上角 + 新增" : "没有匹配的条目")
+                Text(inChapter ? "本章还没有出现设定库里的名字" :
+                        (query.isEmpty ? "还没有\(kind.label)，点右上角 + 新增" : "没有匹配的条目"))
                     .foregroundStyle(.secondary).font(.callout)
                 Spacer()
             } else {
@@ -99,6 +120,9 @@ private struct CodexPanel: View {
                 .listStyle(.plain)
             }
         }
+        .onAppear { refreshChapterText() }
+        .onChange(of: store.selectedChapterID) { _ in refreshChapterText() }
+        .onChange(of: store.reloadToken) { _ in refreshChapterText() }
     }
 
     private func entryBinding(_ id: UUID) -> Binding<CodexEntry> {
@@ -111,6 +135,7 @@ private struct CodexPanel: View {
     }
 
     private func add() {
+        inChapter = false
         var e = CodexEntry(kind: kind, name: "")
         if kind == .foreshadow { e.plantedChapter = store.selectedChapterID }
         notes.data.codex.append(e)

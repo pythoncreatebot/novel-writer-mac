@@ -37,6 +37,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 在访达里“打开方式 → 小说写作”或把文件拖到程序坞图标上：打开导入面板
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first(where: { Importer.supportedExtensions.contains($0.pathExtension.lowercased()) }) else { return }
+        // 启动时 AppModel 可能还没建好，稍等再处理
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard let app = AppModel.shared else { return }
+            app.pendingImportURL = url
+            app.showImport = true
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -16,6 +16,22 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>书稿</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.plain-text</string>
+                <string>org.openxmlformats.wordprocessingml.document</string>
+                <string>com.microsoft.word.doc</string>
+                <string>public.rtf</string>
+                <string>org.oasis-open.opendocument.text</string>
+            </array>
+        </dict>
+    </array>
     <key>NSDocumentsFolderUsageDescription</key><string>书稿保存在“文稿/小说写作”文件夹里。</string>
 </dict>
 </plist>
