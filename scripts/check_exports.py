@@ -22,6 +22,9 @@ styles = {p.text: p.style.name for p in doc.paragraphs}
 check("第一章 风起" in texts and "第三章 落幕" in texts, "python-docx 读到章名", texts[:6])
 check(styles.get("第一章 风起", "").lower().startswith("heading"), "章名是“标题”样式（Word 导航窗格可见）", styles.get("第一章 风起"))
 check(any("你好 & 再见 <tag>" in t for t in texts), "特殊字符原样保留")
+footer_xml = doc.sections[0].footer._element.xml
+check("PAGE" in footer_xml, "页脚有页码域")
+check(doc.core_properties.author == "某 & 人", "作者写进文档属性", doc.core_properties.author)
 
 from pypdf import PdfReader
 r = PdfReader(out / "export-pdf.pdf")

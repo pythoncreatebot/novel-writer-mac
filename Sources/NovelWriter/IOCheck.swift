@@ -153,7 +153,7 @@ enum IOCheck {
         // DOCX：结构和再导入
         let docxURL = outputDir.appendingPathComponent("export-docx.docx")
         if let data = try? Data(contentsOf: docxURL), let zip = try? ZipReader(data) {
-            for part in ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "docProps/core.xml"] {
+            for part in ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/footer1.xml", "docProps/core.xml"] {
                 let xml = (try? zip.read(part)).flatMap { $0 }
                 check(xml.map(isWellFormedXML) == true, "DOCX \(part) 是合法 XML")
             }
@@ -175,6 +175,9 @@ enum IOCheck {
             for name in zip.entries.keys where name.hasSuffix(".xhtml") || name.hasSuffix(".opf") || name.hasSuffix(".xml") {
                 if (try? zip.read(name)).flatMap({ $0 }).map(isWellFormedXML) != true { allXML = false; log.append("  - 不合法：\(name)") }
             }
+            let png = (try? zip.read("OEBPS/cover.png")).flatMap { $0 }
+            check(png.flatMap { NSImage(data: $0) }.map { $0.size.width > 0 } == true, "EPUB 带封面图")
+            try? png?.write(to: outputDir.appendingPathComponent("export-epub-cover.png"))
             check(allXML, "EPUB 所有 XHTML/OPF 都是合法 XML（\(zip.entries.count) 个文件）")
         } else {
             check(false, "EPUB 能按 zip 读取")
