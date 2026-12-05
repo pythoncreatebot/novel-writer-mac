@@ -4,7 +4,10 @@ import Foundation
 /// 每天一份（当天多次备份会覆盖当天那份），保留最近 30 天。
 enum Backup {
     static var iCloudRoot: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        if let custom = ProcessInfo.processInfo.environment["NOVELWRITER_ICLOUD_ROOT"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
     }
 
@@ -47,7 +50,12 @@ enum Backup {
         try fm.createDirectory(at: bookDir, withIntermediateDirectories: true)
         let dest = bookDir.appendingPathComponent(DayKey.string(), isDirectory: true)
         let tmp = bookDir.appendingPathComponent(".tmp-" + UUID().uuidString, isDirectory: true)
-        try fm.copyItem(at: bookFolder, to: tmp)
+        // 历史版本只留在本机：它会随写作不断变多，每 15 分钟整份复制到 iCloud 太重
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let items = try fm.contentsOfDirectory(atPath: bookFolder.path)
+        for item in items where item != "history" && !item.hasPrefix(".") {
+            try fm.copyItem(at: bookFolder.appendingPathComponent(item), to: tmp.appendingPathComponent(item))
+        }
         if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
         try fm.moveItem(at: tmp, to: dest)
 

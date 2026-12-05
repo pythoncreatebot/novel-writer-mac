@@ -190,6 +190,8 @@ enum IOCheck {
         if let web = try? String(contentsOf: outputDir.appendingPathComponent("export-webTxt.txt"), encoding: .utf8) {
             check(web.contains("\u{3000}\u{3000}天色将晚"), "网文 TXT 段首两个全角空格")
             check(web.contains("风起\n\n\u{3000}\u{3000}"), "网文 TXT 章名后空行")
+            let tight = Exporter.webChapter(.init(title: "第一章", paragraphs: ["甲", "乙"]), blankLine: false)
+            check(tight == "第一章\n\n\u{3000}\u{3000}甲\n\u{3000}\u{3000}乙\n", "网文格式可选段间不空行", tight.debugDescription)
         }
 
         // DOCX：结构和再导入

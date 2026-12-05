@@ -183,6 +183,17 @@ enum SelfTest {
         app.toggleFocus()
         await sleep(2.5)
 
+        // 真实备份流程（自检时 iCloud 根目录指向临时目录）
+        if ProcessInfo.processInfo.environment["NOVELWRITER_ICLOUD_ROOT"] != nil {
+            store.flushHandler?()
+            Backup.runSync(bookFolder: store.folder, title: store.manifest.title)
+            let day = Backup.backupRoot.appendingPathComponent(store.manifest.title).appendingPathComponent(DayKey.string())
+            let hasBook = fm.fileExists(atPath: day.appendingPathComponent("book.json").path)
+            let hasChapters = ((try? fm.contentsOfDirectory(atPath: day.appendingPathComponent("chapters").path)) ?? []).count >= 2
+            let noHistory = !fm.fileExists(atPath: day.appendingPathComponent("history").path)
+            check("备份到 iCloud 目录（不含历史版本）", hasBook && hasChapters && noHistory, day.path)
+        }
+
         // 备份与恢复：备份到临时目录的流程用 copyBookIntoLibrary 验证
         let fakeBackup = outDir.appendingPathComponent("backup-sim/自检测试书/2026-12-05", isDirectory: true)
         try? fm.createDirectory(at: fakeBackup.deletingLastPathComponent(), withIntermediateDirectories: true)

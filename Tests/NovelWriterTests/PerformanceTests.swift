@@ -220,15 +220,10 @@ final class PerformanceTests: XCTestCase {
 
     // MARK: 界面（SwiftUI 左侧章节列表 + 右侧资料栏）
 
-    /// 切章时左侧 200 章的列表和右侧资料栏要跟着刷新，这部分 SwiftUI 的开销
-    func test8_SidebarAndInspectorOnSwitch() throws {
-        let store = BookStore(folder: book.folder, defaultTitle: "测试大书")
-        let root = HStack(spacing: 0) {
-            SidebarView(store: store).frame(width: 240)
-            InspectorView(store: store, notes: store.notes).frame(width: 300)
-        }
-        let host = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 860), styleMask: [.titled],
+    /// 把一个 SwiftUI 视图放进窗口，测切章时它的刷新耗时
+    private func measureSwitch<V: View>(_ label: String, store: BookStore, _ view: V, width: CGFloat) -> Perf.Stats {
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 860), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -249,15 +244,69 @@ final class PerformanceTests: XCTestCase {
             })
         }
         let s = Perf.Stats(samples: samples)
-        Perf.report("切章时界面刷新（章节列表 200 章 + 资料栏）", s.summary)
-        // 统计数字变化（打字时每 0.25 秒一次）引起的刷新
-        var counts: [Double] = []
+        Perf.report(label, s.summary)
+        return s
+    }
+
+    /// 切章时左侧 200 章的列表和右侧资料栏要跟着刷新，这部分 SwiftUI 的开销
+    func test8_SidebarAndInspectorOnSwitch() throws {
+        let store = BookStore(folder: book.folder, defaultTitle: "测试大书")
+        _ = measureSwitch("切章时界面刷新·章节列表（200 章）", store: store,
+                          SidebarView(store: store).frame(width: 240), width: 240)
+        _ = measureSwitch("切章时界面刷新·资料栏", store: store,
+                          InspectorView(store: store, notes: store.notes).frame(width: 300), width: 300)
+        let both = measureSwitch("切章时界面刷新（章节列表 200 章 + 资料栏）", store: store, HStack(spacing: 0) {
+            SidebarView(store: store).frame(width: 240)
+            InspectorView(store: store, notes: store.notes).frame(width: 300)
+        }, width: 540)
+        XCTAssertLessThan(both.avg, 200)
+    }
+
+    /// 整个主窗口（工具栏、左侧列表、编辑器、资料栏、状态栏）切章的耗时，
+    /// 并在连续切章时用系统的 sample 工具抓一份调用栈，找出真正的热点
+    func test9_FullWindowSwitch() throws {
+        let app = AppModel()
+        app.open(book.folder)
+        let store = app.store
+        let host = NSHostingView(rootView: RootView(app: app).frame(width: 1360, height: 860))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func settle() {
+            RunLoop.main.run(until: Date())
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        for _ in 0..<5 { settle() }
+        var samples: [Double] = []
         for i in 0..<40 {
-            counts.append(Perf.ms {
-                store.stats.currentChapter = 1000 + i
+            let id = book.chapterIDs[(i * 7 + 3) % book.chapterIDs.count]
+            samples.append(Perf.ms {
+                store.selectedChapterID = id
                 settle()
             })
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
-        Perf.report("字数变化时界面刷新", Perf.Stats(samples: counts).summary)
+        Perf.report("切章·整个主窗口（列表+编辑器+资料栏+工具栏）", Perf.Stats(samples: samples).summary)
+
+        // 抓调用栈：后台起 sample，主线程连续切章 3 秒
+        guard let dir = ProcessInfo.processInfo.environment["PERF_REPORT"].map({ URL(fileURLWithPath: $0).deletingLastPathComponent() }) else { return }
+        let out = dir.appendingPathComponent("profile-switch.txt")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+        p.arguments = [String(ProcessInfo.processInfo.processIdentifier), "3", "1", "-mayDie", "-file", out.path]
+        try? p.run()
+        var i = 0
+        // 一直切到 sample 结束（它要先花一两秒挂上来）
+        while p.isRunning {
+            store.selectedChapterID = book.chapterIDs[(i * 13 + 5) % book.chapterIDs.count]
+            settle()
+            i += 1
+        }
+        p.waitUntilExit()
+        Perf.report("调用栈采样", "\(i) 次切章，见 profile-switch.txt")
     }
 }

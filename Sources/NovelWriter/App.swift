@@ -275,6 +275,7 @@ struct AppCommands: Commands {
             Button("全书搜索替换…") { app.showSearch = true }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             Button("排版整理（标点、空格、空行）…") { app.showCleanup = true }
+                .keyboardShortcut("l", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .help) {
             Button("欢迎与快捷键") { app.showWelcome = true }
@@ -292,6 +293,7 @@ struct AppCommands: Commands {
             Button("与下一章合并") { if let id = app.store.selectedChapterID { app.store.mergeWithNext(id) } }
             Button("重新编号章节…") { app.showRenumber = true }
             Button("书稿体检…") { app.showBookCheck = true }
+                .keyboardShortcut("b", modifiers: [.command, .option])
             Button("本章历史版本…") { app.showHistory = true }
                 .keyboardShortcut("y", modifiers: [.command, .option])
             Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb() }
@@ -342,7 +344,7 @@ struct SettingsView: View {
             .tabItem { Label("写作", systemImage: "pencil") }
             Form {
                 Toggle("自动备份到 iCloud 云盘（启动后、每 15 分钟、退出时）", isOn: $backupEnabled)
-                Text(Backup.isICloudAvailable ? "备份位置：iCloud 云盘 / 小说写作备份 / 书名 / 日期，保留 30 天。"
+                Text(Backup.isICloudAvailable ? "备份位置：iCloud 云盘 / 小说写作备份 / 书名 / 日期，保留 30 天。历史版本只保存在本机。"
                                               : "没有检测到 iCloud 云盘，请在 系统设置 → Apple ID → iCloud 里打开 iCloud 云盘。")
                     .font(.callout).foregroundStyle(.secondary)
                 if let last = UserDefaults.standard.object(forKey: Backup.lastBackupKey) as? Date {

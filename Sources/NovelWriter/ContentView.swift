@@ -205,6 +205,7 @@ struct ExportSheet: View {
     // 记住上次的导出选项
     @AppStorage("exportFormat") private var format: ExportFormat = .webTxt
     @AppStorage("exportIncludeVolumes") private var includeVolumes = true
+    @AppStorage("webBlankLine") private var webBlankLine = true
     @State private var allVolumes = true
     @State private var onlyCurrentChapter = false
     @State private var chosen: Set<UUID> = []
@@ -221,6 +222,9 @@ struct ExportSheet: View {
             TextField("作者署名（可不填）", text: Binding(get: { store.manifest.author ?? "" },
                                                  set: { store.manifest.author = $0.isEmpty ? nil : $0; store.saveManifest() }))
                 .textFieldStyle(.roundedBorder)
+            if format == .webTxt || format == .chapterFiles {
+                Toggle("段与段之间空一行（关掉则只换行，“复制本章”也按这个来）", isOn: $webBlankLine)
+            }
             Toggle("包含卷名", isOn: $includeVolumes)
             Toggle("只导出当前章节", isOn: $onlyCurrentChapter)
                 .disabled(store.selectedChapterID == nil)
