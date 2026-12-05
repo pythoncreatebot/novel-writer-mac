@@ -111,6 +111,22 @@ enum ChineseNumber {
     private static let digits = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
     private static let units = ["", "十", "百", "千"]
 
+    /// “一百零五”“十二”“两千”→ 数字
+    static func parse(_ s: String) -> Int? {
+        let d: [Character: Int] = ["零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+                                   "壹": 1, "贰": 2, "叁": 3, "肆": 4, "伍": 5, "陆": 6, "柒": 7, "捌": 8, "玖": 9]
+        let u: [Character: Int] = ["十": 10, "拾": 10, "百": 100, "佰": 100, "千": 1000, "仟": 1000]
+        guard !s.isEmpty else { return nil }
+        var total = 0, section = 0, num = 0
+        for c in s {
+            if let v = d[c] { num = v }
+            else if let v = u[c] { section += (num == 0 ? 1 : num) * v; num = 0 }
+            else if c == "万" { total += (section + num) * 10000; section = 0; num = 0 }
+            else { return nil }
+        }
+        return total + section + num
+    }
+
     static func from(_ n: Int) -> String {
         guard n > 0 else { return digits[0] }
         if n >= 10000 {
