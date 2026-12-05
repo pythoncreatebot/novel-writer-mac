@@ -109,8 +109,11 @@ enum Exporter {
     }
 
     /// 网文后台常见格式：章节名单独一行，段首两个全角空格，段与段之间空一行
-    static func webChapter(_ ch: ExportBook.Chapter) -> String {
-        ch.title + "\n\n" + ch.paragraphs.map { "\u{3000}\u{3000}" + $0 }.joined(separator: "\n\n") + "\n"
+    /// 网文格式段与段之间是否空一行（有的平台要空行，有的不要），导出面板里可改
+    static var webBlankLine: Bool { UserDefaults.standard.object(forKey: "webBlankLine") as? Bool ?? true }
+
+    static func webChapter(_ ch: ExportBook.Chapter, blankLine: Bool = webBlankLine) -> String {
+        ch.title + "\n\n" + ch.paragraphs.map { "\u{3000}\u{3000}" + $0 }.joined(separator: blankLine ? "\n\n" : "\n") + "\n"
     }
 
     static func webText(_ book: ExportBook) -> String {

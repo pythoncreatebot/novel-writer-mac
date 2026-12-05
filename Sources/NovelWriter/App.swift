@@ -274,6 +274,7 @@ struct AppCommands: Commands {
             Button("全书搜索替换…") { app.showSearch = true }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             Button("排版整理（标点、空格、空行）…") { app.showCleanup = true }
+                .keyboardShortcut("l", modifiers: [.command, .option])
         }
         CommandMenu("章节") {
             Button("上一章") { app.selectAdjacentChapter(-1) }
@@ -287,6 +288,7 @@ struct AppCommands: Commands {
             Button("与下一章合并") { if let id = app.store.selectedChapterID { app.store.mergeWithNext(id) } }
             Button("重新编号章节…") { app.showRenumber = true }
             Button("书稿体检…") { app.showBookCheck = true }
+                .keyboardShortcut("b", modifiers: [.command, .option])
             Button("本章历史版本…") { app.showHistory = true }
                 .keyboardShortcut("y", modifiers: [.command, .option])
             Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb() }
