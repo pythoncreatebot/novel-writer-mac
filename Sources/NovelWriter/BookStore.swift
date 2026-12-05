@@ -462,6 +462,8 @@ final class BookStore: ObservableObject {
 @MainActor
 final class NotesStore: ObservableObject {
     @Published var data: BookNotes
+    /// 让资料栏打开某个设定条目（设为条目 id，资料栏处理后清空）
+    @Published var revealEntryID: UUID?
     private let url: URL
     private var saveTask: Task<Void, Never>?
 

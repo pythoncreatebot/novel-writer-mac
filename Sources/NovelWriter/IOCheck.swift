@@ -233,6 +233,16 @@ enum IOCheck {
             let text = pdf.string ?? ""
             check(pdf.pageCount >= 2, "PDF 有 \(pdf.pageCount) 页")
             check(text.contains("第三章 落幕") && text.contains("江湖路远"), "PDF 能提取到中文正文")
+            let title = pdf.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
+            check(title == book.title, "PDF 文档信息带书名", title ?? "nil")
+            let root = pdf.outlineRoot
+            let vols = (0..<(root?.numberOfChildren ?? 0)).compactMap { root?.child(at: $0) }
+            check(vols.compactMap(\.label) == ["第一卷 少年", "第二卷 江湖"], "PDF 书签按卷分组", "\(vols.compactMap(\.label))")
+            let chapterMarks = vols.flatMap { v in (0..<v.numberOfChildren).compactMap { v.child(at: $0)?.label } }
+            check(chapterMarks == wantTitles.flatMap { $0 }, "PDF 书签包含每一章", "\(chapterMarks)")
+            let pageIdx = vols.flatMap { v in (0..<v.numberOfChildren).compactMap { v.child(at: $0)?.destination?.page }.map { pdf.index(for: $0) } }
+            check(pageIdx == pageIdx.sorted() && Set(pageIdx).count == pageIdx.count && (pageIdx.first ?? 0) >= 1,
+                  "PDF 书签页码递增、每章另起一页", "\(pageIdx)")
         } else {
             check(false, "PDF 能打开")
         }
@@ -380,6 +390,33 @@ enum IOCheck {
 
         // 6. 外观
         log.append("")
+        log.append("## 设定库出场统计")
+        do {
+            var e = CodexEntry(kind: .character, name: "沈砚")
+            e.aliases = "砚哥、小沈 , 沈砚"
+            let names = CodexMentions.names(of: e)
+            check(names == ["小沈", "沈砚", "砚哥"], "别名拆分、去重、按长度排序", "\(names)")
+            let a = UUID(), b = UUID(), c = UUID()
+            let chs = [ChapterSource(id: a, title: "第一章", text: "沈砚推门进来。\n砚哥，你来了。小沈笑了笑。"),
+                       ChapterSource(id: b, title: "第二章", text: "雨下了一夜。"),
+                       ChapterSource(id: c, title: "第三章", text: "　　他想起沈砚的话。")]
+            let m = CodexMentions.find(names: names, in: chs)
+            check(m.map(\.chapterID) == [a, c], "只列出出现过的章节", "\(m.map(\.chapterTitle))")
+            check(m.first?.count == 3, "名字和别名一起计数，“沈砚”不重复算“砚”", "\(m.first?.count ?? -1)")
+            check(m.first?.firstRange == NSRange(location: 0, length: 2), "记录第一次出现的位置")
+            check(m.last?.context.contains("沈砚") == true, "带上下文")
+            check(CodexMentions.appears(e, in: "砚哥走了") && !CodexMentions.appears(e, in: "雨夜"), "本章筛选按别名也能找到")
+            check(CodexMentions.find(names: [], in: chs).isEmpty, "名称为空时不查找")
+            let old = Data(#"{"id":"\#(UUID().uuidString)","kind":"place","name":"青石镇","detail":"","resolved":false}"#.utf8)
+            let decoded = try? JSONDecoder().decode(CodexEntry.self, from: old)
+            check(decoded?.name == "青石镇" && decoded?.aliases == nil, "旧设定库数据（没有别名字段）照常读取")
+            let big = ChapterSource(id: UUID(), title: "长章", text: String(repeating: "沈砚走过青石街，雨还在下。", count: 40_000))
+            let t0 = Date()
+            let bm = CodexMentions.find(names: names, in: [big])
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            check(bm.first?.count == 40_000, "五十万字里统计出场（\(ms) ms）", "\(bm.first?.count ?? -1)")
+        }
+
         log.append("## 深色模式")
         check(EditorTheme.resolve(EditorTheme.autoRaw, dark: true) == .night && EditorTheme.resolve(EditorTheme.autoRaw, dark: false) == .paper,
               "背景“自动”：深色用夜间、浅色用暖纸")
