@@ -60,4 +60,5 @@ jobs:
           git checkout -q -b tmp
           git add -A
           git commit -qm "测试报告 run ${{ github.run_number }} (${{ github.sha }})"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${BRANCH}"
+          # 推送和 PR 两次运行可能同时写这个分支；报告推不上去不算测试失败
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${BRANCH}" || echo "::warning::测试报告没推上去（可能和另一次运行同时写入）"
