@@ -453,8 +453,9 @@ enum Exporter {
         attrs[PDFDocumentAttribute.creatorAttribute] = "小说写作"
         doc.documentAttributes = attrs
 
+        // PDF 里提取出的文字常把“一”“人”等字映射成康熙部首（⼀ ⼈），NFKC 归一后再比
         func norm(_ s: String) -> String {
-            s.components(separatedBy: .whitespacesAndNewlines).joined()
+            s.precomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).joined()
         }
         let heads: [[String]] = (0..<doc.pageCount).map { i in
             let lines = (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines)
