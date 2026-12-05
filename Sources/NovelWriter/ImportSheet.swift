@@ -20,7 +20,8 @@ extension BookStore {
             }
             volumes.append(vol)
         }
-        let manifest = BookManifest(title: book.title, volumes: volumes)
+        var manifest = BookManifest(title: book.title, volumes: volumes)
+        manifest.author = book.author.isEmpty ? nil : book.author
         try JSONEncoder.app.encode(manifest).write(to: folder.appendingPathComponent("book.json"), options: .atomic)
     }
 
@@ -94,7 +95,7 @@ struct ImportSheet: View {
                 Spacer()
                 VStack(spacing: 8) {
                     Image(systemName: "doc.text").font(.system(size: 36)).foregroundStyle(.secondary)
-                    Text("选择 TXT 或 Word（.docx）书稿").foregroundStyle(.secondary)
+                    Text("选择 TXT、Word（.docx/.doc）、RTF 书稿，或直接拖进来").foregroundStyle(.secondary)
                     if !error.isEmpty { Text(error).foregroundStyle(.red).multilineTextAlignment(.center) }
                 }
                 .frame(maxWidth: .infinity)
@@ -132,7 +133,8 @@ struct ImportSheet: View {
     @ViewBuilder
     private func preview(_ book: ImportedBook) -> some View {
         TextField("书名", text: $title).textFieldStyle(.roundedBorder).disabled(intoCurrent)
-        Text("识别出 \(book.volumes.count) 卷、\(book.chapterCount) 章，共 \(book.wordCount.formatted()) 字")
+        Text("识别出 \(book.volumes.count) 卷、\(book.chapterCount) 章，共 \(book.wordCount.formatted()) 字"
+             + (book.author.isEmpty ? "" : "，作者：\(book.author)"))
             .font(.callout)
         List {
             ForEach(Array(book.volumes.enumerated()), id: \.offset) { _, v in
@@ -164,7 +166,7 @@ struct ImportSheet: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.allowedContentTypes = Importer.supportedExtensions.compactMap { UTType(filenameExtension: $0) }
-        panel.message = "选择要导入的书稿（TXT 或 Word .docx）"
+        panel.message = "选择要导入的书稿（TXT、Word、RTF）"
         guard panel.runModal() == .OK, let u = panel.url else {
             if book == nil && !loading { dismiss() }
             return

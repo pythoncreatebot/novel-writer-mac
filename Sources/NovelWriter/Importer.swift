@@ -1,3 +1,4 @@
+import AppKit
 import Compression
 import Foundation
 
@@ -13,6 +14,8 @@ struct ImportedBook: Equatable {
     }
     var title: String
     var volumes: [Volume]
+    /// 从“作者：xxx”行识别出的作者
+    var author: String = ""
 
     var chapterCount: Int { volumes.reduce(0) { $0 + $1.chapters.count } }
     var wordCount: Int { volumes.reduce(0) { $0 + $1.chapters.reduce(0) { $0 + WordCounter.count($1.text) } } }
@@ -26,7 +29,7 @@ enum ImportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupported(let ext): return "不支持 .\(ext) 文件，请选择 TXT 或 Word（.docx）。旧版 .doc 请先在 Word/Pages 里另存为 .docx。"
+        case .unsupported(let ext): return "不支持 .\(ext) 文件，请选择 TXT、Word（.docx/.doc）、RTF 或 ODT。Pages 文稿请先导出为 Word。"
         case .unreadable: return "读不出文件内容，可能不是文本文件。"
         case .badDocx(let why): return "Word 文件解析失败：\(why)"
         case .empty: return "文件里没有正文。"
@@ -41,7 +44,7 @@ struct SourceLine: Equatable {
 }
 
 enum Importer {
-    static let supportedExtensions = ["txt", "text", "md", "markdown", "docx"]
+    static let supportedExtensions = ["txt", "text", "md", "markdown", "docx", "doc", "rtf", "odt", "html", "htm"]
 
     /// 读文件并自动分卷分章
     static func load(_ url: URL) throws -> ImportedBook {
@@ -51,12 +54,18 @@ enum Importer {
         let lines: [SourceLine]
         switch ext {
         case "docx": lines = try docxLines(data)
+        case "doc", "rtf", "odt", "html", "htm":
+            // 交给系统的文档读取器（和“文本编辑”同一套）
+            var attrs: NSDictionary?
+            guard let a = try? NSAttributedString(url: url, options: [:], documentAttributes: &attrs) else { throw ImportError.unreadable }
+            lines = textLines(a.string.replacingOccurrences(of: "\u{2028}", with: "\n"))
         case "txt", "text", "md", "markdown", "":
             guard let s = decodeText(data) else { throw ImportError.unreadable }
             lines = textLines(s)
         default: throw ImportError.unsupported(ext)
         }
-        let book = split(lines, title: cleanBookTitle(title))
+        var book = split(lines, title: cleanBookTitle(title))
+        book.author = findAuthor(lines)
         guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
         return book
     }
@@ -72,6 +81,18 @@ enum Importer {
         }
         t = t.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "_-—")))
         return t.isEmpty ? s : t
+    }
+
+    /// 开头 30 行里的“作者：xxx”
+    static func findAuthor(_ lines: [SourceLine]) -> String {
+        for l in lines.prefix(30) {
+            let t = clean(l.text)
+            for p in ["作者：", "作者:", "作者 ", "Author:", "author:"] where t.hasPrefix(p) {
+                let a = clean(String(t.dropFirst(p.count)))
+                if !a.isEmpty && a.count <= 20 { return a }
+            }
+        }
+        return ""
     }
 
     // MARK: 文本编码

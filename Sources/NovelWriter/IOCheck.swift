@@ -88,8 +88,25 @@ enum IOCheck {
             try? data.write(to: url)
             let r = Result { try Importer.load(url) }
             switch r {
-            case .success(let got): check(titles(got) == expected, "读取 \(name)", "\(titles(got))")
+            case .success(let got):
+                check(titles(got) == expected, "读取 \(name)", "\(titles(got))")
+                if i == 0 { check(got.author == "某人", "识别“作者：”行", got.author) }
             case .failure(let e): check(false, "读取 \(name)", "\(e)")
+            }
+        }
+
+        // 旧版 Word .doc、RTF、ODT：系统文档读取器
+        let attributed = NSAttributedString(string: sampleTXT)
+        let range = NSRange(location: 0, length: attributed.length)
+        for (ext, type) in [("doc", NSAttributedString.DocumentType.docFormat), ("rtf", .rtf), ("odt", .openDocument)] {
+            let url = outputDir.appendingPathComponent("import-sample.\(ext)")
+            do {
+                let data = try attributed.data(from: range, documentAttributes: [.documentType: type])
+                try data.write(to: url)
+                let got = try Importer.load(url)
+                check(titles(got) == expected, "读取 .\(ext)", "\(titles(got))")
+            } catch {
+                check(false, "读取 .\(ext)", "\(error)")
             }
         }
 
