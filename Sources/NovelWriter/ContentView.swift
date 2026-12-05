@@ -20,18 +20,19 @@ struct ContentView: View {
     @AppStorage(Pref.lineHeight) private var lineHeight = 1.8
     @AppStorage(Pref.paragraphSpacing) private var paragraphSpacing = 10.0
     @AppStorage(Pref.indentChars) private var indentChars = 2.0
-    @AppStorage(Pref.theme) private var theme = EditorTheme.paper.rawValue
+    @AppStorage(Pref.theme) private var theme = EditorTheme.autoRaw
     @AppStorage(Pref.columnWidth) private var columnWidth = 760.0
     @AppStorage(Pref.typewriter) private var typewriter = false
     @AppStorage(Pref.showInspector) private var showInspector = true
 
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var showFormat = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var format: EditorFormat {
         EditorFormat(fontFamily: fontFamily, fontSize: fontSize, lineHeight: lineHeight,
                      paragraphSpacing: paragraphSpacing, indentChars: indentChars,
-                     theme: EditorTheme(rawValue: theme) ?? .paper, columnWidth: columnWidth)
+                     theme: EditorTheme.resolve(theme, dark: colorScheme == .dark), columnWidth: columnWidth)
     }
 
     var body: some View {
@@ -67,6 +68,8 @@ struct ContentView: View {
         .sheet(isPresented: $app.showSearch) { SearchSheet(store: store) }
         .sheet(isPresented: $app.showTrash) { TrashSheet(store: store) }
         .sheet(isPresented: $app.showExport) { ExportSheet(app: app, store: store) }
+        .sheet(isPresented: $app.showImport) { ImportSheet(app: app) }
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in acceptManuscriptDrop(providers) }
         .sheet(isPresented: $app.showHistory) {
             if let id = store.selectedChapterID {
                 HistorySheet(store: store, chapterID: id)
@@ -82,6 +85,19 @@ struct ContentView: View {
         }
     }
 
+    /// 把 TXT/DOCX 拖到窗口上：打开导入面板
+    private func acceptManuscriptDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else { return false }
+        _ = p.loadObject(ofClass: URL.self) { url, _ in
+            guard let url, Importer.supportedExtensions.contains(url.pathExtension.lowercased()) else { return }
+            DispatchQueue.main.async {
+                app.pendingImportURL = url
+                app.showImport = true
+            }
+        }
+        return true
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -95,6 +111,7 @@ struct ContentView: View {
                 }
                 Divider()
                 Button("新建书…") { app.showNewBook = true }
+                Button("导入书稿（TXT / Word）…") { app.showImport = true }
                 Button("重命名这本书…") { app.showRenameBook = true }
             } label: {
                 Label("书架", systemImage: "books.vertical")

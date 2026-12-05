@@ -14,6 +14,7 @@ enum Pref {
     static let backupEnabled = "backupEnabled"
     static let typewriter = "typewriter"
     static let showInspector = "showInspector"
+    static let appearance = "appearance"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -22,7 +23,8 @@ enum Pref {
             lineHeight: 1.8,
             paragraphSpacing: 10.0,
             indentChars: 2.0,
-            theme: EditorTheme.paper.rawValue,
+            theme: EditorTheme.autoRaw,
+            appearance: AppAppearance.system.rawValue,
             columnWidth: 760.0,
             dailyGoal: 3000,
             backupEnabled: true,
@@ -58,6 +60,35 @@ enum EditorTheme: String, CaseIterable, Identifiable {
         }
     }
     var isDark: Bool { self == .night }
+
+    /// “自动”：浅色外观用暖纸，深色外观用夜间
+    static let autoRaw = "auto"
+    static func resolve(_ raw: String, dark: Bool) -> EditorTheme {
+        raw == autoRaw ? (dark ? .night : .paper) : (EditorTheme(rawValue: raw) ?? .paper)
+    }
+}
+
+/// 整个应用的外观（侧栏、资料栏、弹窗）
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    @MainActor
+    static func apply() {
+        let raw = UserDefaults.standard.string(forKey: Pref.appearance) ?? AppAppearance.system.rawValue
+        switch AppAppearance(rawValue: raw) ?? .system {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
 }
 
 /// 编辑器排版（值类型，便于比较是否需要重新应用）
@@ -122,8 +153,9 @@ struct FormatControls: View {
     @AppStorage(Pref.lineHeight) private var lineHeight = 1.8
     @AppStorage(Pref.paragraphSpacing) private var paragraphSpacing = 10.0
     @AppStorage(Pref.indentChars) private var indentChars = 2.0
-    @AppStorage(Pref.theme) private var theme = EditorTheme.paper.rawValue
+    @AppStorage(Pref.theme) private var theme = EditorTheme.autoRaw
     @AppStorage(Pref.columnWidth) private var columnWidth = 760.0
+    @AppStorage(Pref.appearance) private var appearance = AppAppearance.system.rawValue
 
     var body: some View {
         Form {
@@ -142,10 +174,17 @@ struct FormatControls: View {
             stepperRow("首行缩进", value: $indentChars, range: 0...4, step: 1, format: "%.0f 字")
             stepperRow("版心宽度", value: $columnWidth, range: 480...1400, step: 40, format: "%.0f pt")
             Picker("背景", selection: $theme) {
+                Text("自动").tag(EditorTheme.autoRaw)
                 ForEach(EditorTheme.allCases) { t in Text(t.label).tag(t.rawValue) }
             }
             .pickerStyle(.segmented)
+            .help("自动：浅色外观用暖纸，深色外观用夜间")
+            Picker("外观", selection: $appearance) {
+                ForEach(AppAppearance.allCases) { a in Text(a.label).tag(a.rawValue) }
+            }
+            .pickerStyle(.segmented)
         }
+        .onChange(of: appearance) { _ in AppAppearance.apply() }
     }
 
     private func stepperRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String) -> some View {

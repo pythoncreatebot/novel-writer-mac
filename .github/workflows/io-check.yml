@@ -1,0 +1,76 @@
+name: 导入导出自检
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  io-check:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
+      - name: Build app
+        env:
+          VERSION: 0.0.0
+          BUILD: "1"
+        run: ./scripts/build_app.sh
+      - name: Check bundle and icon
+        run: |
+          APP="build/小说写作.app"
+          plutil -lint "$APP/Contents/Info.plist"
+          test -s "$APP/Contents/Resources/AppIcon.icns"
+          iconutil -c iconset "$APP/Contents/Resources/AppIcon.icns" -o /tmp/check.iconset
+          ls /tmp/check.iconset
+          test -f /tmp/check.iconset/icon_512x512@2x.png
+          codesign --verify --verbose "$APP"
+          lipo -archs "$APP/Contents/MacOS/NovelWriter"
+      - name: Python tools
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet python-docx pypdf
+          mkdir -p out
+          .venv/bin/python scripts/make_sample_docx.py out/sample.docx
+      - name: Import/export self-check
+        run: |
+          "build/小说写作.app/Contents/MacOS/NovelWriter" --check-io "$PWD/out" --docx "$PWD/out/sample.docx"
+      - name: Validate with third-party tools
+        if: always()
+        run: |
+          .venv/bin/python scripts/check_exports.py out
+          textutil -convert txt -stdout out/export-docx.docx | head -5
+      - name: EPUBCheck
+        if: always()
+        run: |
+          curl -sSL -o /tmp/epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.2.1/epubcheck-5.2.1.zip
+          unzip -q /tmp/epubcheck.zip -d /tmp
+          java -jar /tmp/epubcheck-5.2.1/epubcheck.jar out/export-epub.epub | tee out/epubcheck.txt
+      - name: Screenshots (light / dark)
+        if: always()
+        run: |
+          APP="$PWD/build/小说写作.app"
+          for mode in light dark; do
+            open -n "$APP" --args -appearance $mode -currentBookPath "$PWD/out/demo-book" -showInspector YES
+            sleep 8
+            screencapture -x "out/screenshot-$mode.png" || true
+            pkill -x NovelWriter || true
+            sleep 2
+          done
+      - name: Summary
+        if: always()
+        run: cat out/io-check.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: io-check
+          path: |
+            out/*.md
+            out/*.txt
+            out/*.docx
+            out/*.epub
+            out/*.pdf
+            out/*.png
