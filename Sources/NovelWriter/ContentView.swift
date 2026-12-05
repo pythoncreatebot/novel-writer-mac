@@ -191,6 +191,7 @@ struct ExportSheet: View {
     @State private var onlyCurrentChapter = false
     @State private var chosen: Set<UUID> = []
     @State private var message = ""
+    @State private var issueSummary = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -218,6 +219,20 @@ struct ExportSheet: View {
                 }
                 .frame(maxHeight: 140)
             }
+            if !issueSummary.isEmpty {
+                // 导出前顺手体检一下
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Text("书稿体检：\(issueSummary)").font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("查看") {
+                        dismiss()
+                        DispatchQueue.main.async { app.showBookCheck = true }
+                    }
+                    .controlSize(.small)
+                }
+            }
             if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.secondary) }
             HStack {
                 Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb(); message = "已复制到剪贴板，可直接粘贴到作者后台。" }
@@ -230,6 +245,14 @@ struct ExportSheet: View {
         }
         .padding(20)
         .frame(width: 480)
+        .onAppear {
+            let min = UserDefaults.standard.object(forKey: "bookCheckMinWords") as? Int ?? 1000
+            let issues = BookCheck.run(store, minWords: min)
+            issueSummary = BookIssue.Kind.allCases.compactMap { k in
+                let n = issues.filter { $0.kind == k }.count
+                return n == 0 ? nil : "\(k.rawValue) \(n)"
+            }.joined(separator: "、")
+        }
     }
 
     private func runExport() {
