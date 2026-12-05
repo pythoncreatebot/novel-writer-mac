@@ -303,7 +303,13 @@ enum Exporter {
         info.isVerticallyCentered = false
 
         let width = pageW - marginX * 2
-        let tv = PDFPageTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        // 显式用 TextKit 1：TextKit 2 的视图在这里会丢掉首行缩进
+        let storage = NSTextStorage()
+        let lm = NSLayoutManager()
+        storage.addLayoutManager(lm)
+        let container = NSTextContainer(size: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+        lm.addTextContainer(container)
+        let tv = PDFPageTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100), textContainer: container)
         tv.footer = book.title
         // 固定排版宽度：画页脚时会临时改视图尺寸，不能让文字跟着重排
         tv.textContainer?.widthTracksTextView = false

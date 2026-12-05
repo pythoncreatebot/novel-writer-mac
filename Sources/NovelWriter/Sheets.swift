@@ -198,11 +198,20 @@ struct ReadOnlyText: NSViewRepresentable {
     let text: String
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        if let tv = scroll.documentView as? NSTextView {
-            tv.isEditable = false
-            tv.textContainerInset = NSSize(width: 12, height: 12)
-        }
+        let storage = NSTextStorage()
+        let lm = NSLayoutManager()
+        storage.addLayoutManager(lm)
+        let container = NSTextContainer(size: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        lm.addTextContainer(container)
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), textContainer: container)
+        tv.isEditable = false
+        tv.isVerticallyResizable = true
+        tv.autoresizingMask = [.width]
+        tv.textContainerInset = NSSize(width: 12, height: 12)
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.documentView = tv
         return scroll
     }
 
