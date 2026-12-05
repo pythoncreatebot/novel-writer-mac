@@ -24,7 +24,8 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertEqual(tv.selectedRange().location, 0, "新打开的章从开头开始")
         h.load(made.chapterIDs[0])
         XCTAssertEqual(tv.selectedRange(), NSRange(location: 3000, length: 0), "切回来光标没回原位")
-        XCTAssertLessThan(abs(tv.topVisibleChar() - top), 80, "切回来滚动位置没回原位")
+        XCTAssertLessThan(abs(tv.topVisibleChar() - top), 80,
+                          "切回来滚动位置没回原位：top=\(top) now=\(tv.topVisibleChar()) y=\(h.scroll.contentView.bounds.minY) h=\(tv.frame.height)")
         h.close()
 
         // 重开应用（新的 BookStore）也能回到原位

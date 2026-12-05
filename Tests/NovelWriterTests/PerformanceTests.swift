@@ -299,9 +299,9 @@ final class PerformanceTests: XCTestCase {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
         p.arguments = [String(ProcessInfo.processInfo.processIdentifier), "3", "1", "-mayDie", "-file", out.path]
         try? p.run()
-        let end = Date().addingTimeInterval(3.5)
         var i = 0
-        while Date() < end {
+        // 一直切到 sample 结束（它要先花一两秒挂上来）
+        while p.isRunning {
             store.selectedChapterID = book.chapterIDs[(i * 13 + 5) % book.chapterIDs.count]
             settle()
             i += 1

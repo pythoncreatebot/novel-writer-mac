@@ -361,11 +361,16 @@ final class NovelTextView: NSTextView {
         guard charIndex > 0, len > 0 else { scroll(NSPoint.zero); return }
         let c = min(charIndex, len - 1)
         // 把这个字之前的正文都排好，位置才准（只排到这里，后面的照样按需排）
-        lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: c + 1))
+        // 再多排一屏，正文视图的高度才够滚到这里
+        lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(len, c + 2000)))
         let rect = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: c), effectiveRange: nil)
         let clip = sv.contentView
+        let y = rect.minY + textContainerOrigin.y
+        if frame.height < y + clip.bounds.height {
+            setFrameSize(NSSize(width: frame.width, height: y + clip.bounds.height))
+        }
         let maxY = max(0, frame.height - clip.bounds.height)
-        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(maxY, max(0, rect.minY + textContainerOrigin.y))))
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(maxY, max(0, y))))
         sv.reflectScrolledClipView(clip)
     }
 
