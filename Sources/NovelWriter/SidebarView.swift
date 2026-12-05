@@ -6,9 +6,31 @@ struct SidebarView: View {
     @ObservedObject var store: BookStore
     @State private var confirmDeleteVolume: Volume?
     @State private var dropTargetVolume: UUID?
+    /// 按章名筛选（章节多时快速跳转）
+    @State private var filter = ""
+
+    private var filteredChapters: [(ChapterMeta, String)] {
+        let q = filter.trimmingCharacters(in: .whitespaces)
+        return store.manifest.volumes.flatMap { v in
+            v.chapters.filter { $0.title.localizedCaseInsensitiveContains(q) }.map { ($0, v.title) }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
+            if !filter.trimmingCharacters(in: .whitespaces).isEmpty {
+                List(selection: $store.selectedChapterID) {
+                    ForEach(filteredChapters, id: \.0.id) { item in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.0.title).lineLimit(1)
+                            Text(item.1).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .tag(item.0.id)
+                    }
+                }
+                .listStyle(.sidebar)
+                .overlay { if filteredChapters.isEmpty { Text("没有匹配的章节").foregroundStyle(.secondary) } }
+            } else {
             List(selection: $store.selectedChapterID) {
                 ForEach(store.manifest.volumes) { volume in
                     Section {
@@ -34,6 +56,7 @@ struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
+            }
 
             Divider()
             HStack(spacing: 12) {
@@ -49,6 +72,7 @@ struct SidebarView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
+        .searchable(text: $filter, placement: .sidebar, prompt: "查找章节")
         .alert("删除整卷？", isPresented: Binding(get: { confirmDeleteVolume != nil }, set: { if !$0 { confirmDeleteVolume = nil } }),
                presenting: confirmDeleteVolume) { v in
             Button("移到回收站", role: .destructive) { store.deleteVolume(v.id) }
