@@ -1,0 +1,63 @@
+name: Unit & performance tests
+
+# 单元测试 + 50 万字性能测试 + 输入法测试，在真 Mac 上跑。
+# 报告写进 Actions 摘要，并推到 results/tests-<分支> 分支方便查看。
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
+      - name: Run tests
+        env:
+          PERF_REPORT: ${{ github.workspace }}/build/tests/perf.md
+        run: |
+          mkdir -p build/tests
+          printf '| 项目 | 结果 |\n|---|---|\n' > build/tests/perf.md
+          set -o pipefail
+          swift build -c release -Xswiftc -enable-testing --build-tests 2>&1 | tail -30
+          # 看门狗：某个测试卡住时抓一份调用栈再结束，免得白等
+          ( sleep 480; P=$(pgrep -f xctest | head -1); [ -n "$P" ] && { echo "=== 测试超时，调用栈 ==="; sample "$P" 2 2>&1 | head -600; kill "$P"; } ) > build/tests/hang.txt 2>&1 &
+          swift test -c release -Xswiftc -enable-testing --skip-build 2>&1 | tee build/tests/log.txt
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## 性能（50 万字测试书，macOS runner）"
+            cat build/tests/perf.md 2>/dev/null
+            echo
+            echo "## 测试结果"
+            echo '```'
+            grep -E "Test Case .*(passed|failed)|error:|Executed" build/tests/log.txt | tail -80
+            echo '```'
+            [ -s build/tests/hang.txt ] && { echo '```'; grep -E "NovelWriter|NovelTextView|EditorView" build/tests/hang.txt | head -40; echo '```'; }
+          } | tee build/tests/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Push report to a branch
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: results/tests-${{ github.head_ref || github.ref_name }}
+        run: |
+          [ -d build/tests ] || exit 0
+          cd build/tests
+          git init -q
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git checkout -q -b tmp
+          git add -A
+          git commit -qm "测试报告 run ${{ github.run_number }} (${{ github.sha }})"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${BRANCH}"

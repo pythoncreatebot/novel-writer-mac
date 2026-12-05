@@ -28,6 +28,9 @@ final class BookStore: ObservableObject {
 
     private var lastSnapshotAt: [UUID: Date] = [:]
     private let fm = FileManager.default
+    /// 磁盘读写串行队列：自动保存、历史版本都在这里做，不占主线程。
+    /// 读文件前先排在已提交的写入之后，保证读到的是最新内容。
+    nonisolated let io = DispatchQueue(label: "BookStore.io", qos: .userInitiated)
 
     var chaptersDir: URL { folder.appendingPathComponent("chapters", isDirectory: true) }
     var historyDir: URL { folder.appendingPathComponent("history", isDirectory: true) }
@@ -57,13 +60,23 @@ final class BookStore: ObservableObject {
             trash = t
         }
         saveManifest()
-        // 确保每章都有文件、有字数缓存
+        // 确保每章都有文件、有字数缓存；没缓存的章节多核并行数字（第一次打开大书时）
+        var missing: [UUID] = []
         for ch in allChapters {
             let url = chapterURL(ch.id)
             if !fm.fileExists(atPath: url.path) { try? Data().write(to: url) }
-            if stats.counts[ch.id] == nil {
-                stats.setCount(ch.id, WordCounter.count(readChapter(ch.id)), countTowardToday: false)
+            if stats.counts[ch.id] == nil { missing.append(ch.id) }
+        }
+        if !missing.isEmpty {
+            let urls = missing.map { chapterURL($0) }
+            let results = UnsafeMutableBufferPointer<Int>.allocate(capacity: urls.count)
+            results.initialize(repeating: 0)
+            DispatchQueue.concurrentPerform(iterations: urls.count) { i in
+                if let d = try? Data(contentsOf: urls[i]) { results[i] = WordCounter.count(String(decoding: d, as: UTF8.self)) }
             }
+            for (i, id) in missing.enumerated() { stats.setCount(id, results[i], countTowardToday: false) }
+            results.deallocate()
+            stats.persist()
         }
         stats.recalcTotal(validIDs: Set(allChapters.map(\.id)))
         selectedChapterID = UserDefaults.standard.string(forKey: lastChapterKey).flatMap(UUID.init(uuidString:))
@@ -87,20 +100,29 @@ final class BookStore: ObservableObject {
     // MARK: 正文读写
 
     func readChapter(_ id: UUID) -> String {
-        guard let data = try? Data(contentsOf: chapterURL(id)) else { return "" }
+        let url = chapterURL(id)
+        // 等排队中的写入完成再读
+        let data = io.sync { try? Data(contentsOf: url) }
+        guard let data else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// 原子写入；同时更新字数统计，必要时自动留历史版本
-    func writeChapter(_ id: UUID, _ text: String) {
-        do {
-            try Data(text.utf8).write(to: chapterURL(id), options: .atomic)
-        } catch {
-            NSLog("保存失败: \(error)")
-            return
+    /// 等所有排队的磁盘写入完成（退出、备份前调用）
+    func drainIO() { io.sync {} }
+
+    /// 自动保存：主线程只更新字数，写盘放到后台串行队列，打字不卡。
+    /// count 由调用方给出时不再重新数字。
+    func writeChapter(_ id: UUID, _ text: String, count: Int? = nil) {
+        let url = chapterURL(id)
+        io.async {
+            do {
+                try Data(text.utf8).write(to: url, options: .atomic)
+            } catch {
+                NSLog("保存失败: \(error)")
+            }
         }
-        stats.setCount(id, WordCounter.count(text), countTowardToday: true)
-        stats.persist()
+        stats.setCount(id, count ?? WordCounter.count(text), countTowardToday: true)
+        stats.persist(on: io)
         // 持续写作时每 10 分钟留一个版本
         if let last = lastSnapshotAt[id], Date().timeIntervalSince(last) < 600 { return }
         snapshot(id, text)
@@ -120,32 +142,46 @@ final class BookStore: ObservableObject {
 
     func snapshots(_ id: UUID) -> [Snapshot] {
         let dir = historyDir.appendingPathComponent(id.uuidString)
-        let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return io.sync { Self.listSnapshots(dir) }
+    }
+
+    nonisolated private static func listSnapshots(_ dir: URL) -> [Snapshot] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         return files.compactMap { url -> Snapshot? in
             guard url.pathExtension == "txt", let ms = Double(url.deletingPathExtension().lastPathComponent) else { return nil }
             return Snapshot(url: url, date: Date(timeIntervalSince1970: ms / 1000))
         }.sorted { $0.date > $1.date }
     }
 
-    /// 内容与最近一个版本不同才保存
+    /// 内容与最近一个版本不同才保存（在后台队列里比较和写入）
     func snapshot(_ id: UUID, _ text: String) {
         lastSnapshotAt[id] = Date()
         let dir = historyDir.appendingPathComponent(id.uuidString)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let existing = snapshots(id)
-        if let latest = existing.first, let old = try? String(contentsOf: latest.url, encoding: .utf8), old == text { return }
-        if text.isEmpty && existing.isEmpty { return }
-        let name = String(Int(Date().timeIntervalSince1970 * 1000)) + ".txt"
-        try? Data(text.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)
-        // 保留最近 100 个版本
-        for old in existing.dropFirst(99) { try? fm.removeItem(at: old.url) }
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        io.async {
+            let fm = FileManager.default
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let existing = Self.listSnapshots(dir)
+            if let latest = existing.first, let old = try? Data(contentsOf: latest.url), old == Data(text.utf8) { return }
+            if text.isEmpty && existing.isEmpty { return }
+            // 同一毫秒内的两次快照不互相覆盖
+            var ms = stamp
+            if let latest = existing.first, let last = Int(latest.url.deletingPathExtension().lastPathComponent), last >= ms { ms = last + 1 }
+            try? Data(text.utf8).write(to: dir.appendingPathComponent("\(ms).txt"), options: .atomic)
+            // 保留最近 100 个版本
+            for old in existing.dropFirst(99) { try? fm.removeItem(at: old.url) }
+        }
     }
 
     func restore(_ snap: Snapshot, to id: UUID) {
         flushHandler?()
         snapshot(id, readChapter(id))
-        let text = (try? String(contentsOf: snap.url, encoding: .utf8)) ?? ""
-        try? Data(text.utf8).write(to: chapterURL(id), options: .atomic)
+        let url = chapterURL(id)
+        let text: String = io.sync {
+            let t = (try? String(contentsOf: snap.url, encoding: .utf8)) ?? ""
+            try? Data(t.utf8).write(to: url, options: .atomic)
+            return t
+        }
         stats.setCount(id, WordCounter.count(text), countTowardToday: false)
         stats.persist()
         reloadToken += 1
@@ -260,6 +296,7 @@ final class BookStore: ObservableObject {
             selectedChapterID = flat.indices.contains(idx + 1) ? flat[idx + 1].id : (idx > 0 ? flat[idx - 1].id : nil)
         }
         manifest.volumes[vi].chapters.remove(at: ci)
+        drainIO()
         try? fm.moveItem(at: chapterURL(id), to: trashDir.appendingPathComponent(id.uuidString + ".txt"))
         trash.insert(TrashItem(chapter: ch, volumeID: vol.id, volumeTitle: vol.title, deletedAt: Date(),
                                synopsis: notes.data.synopses[id] ?? ""), at: 0)
@@ -295,6 +332,7 @@ final class BookStore: ObservableObject {
     }
 
     func purge(_ item: TrashItem) {
+        drainIO()
         try? fm.removeItem(at: trashDir.appendingPathComponent(item.chapter.id.uuidString + ".txt"))
         try? fm.removeItem(at: historyDir.appendingPathComponent(item.chapter.id.uuidString))
         trash.removeAll { $0.id == item.id }
@@ -346,6 +384,7 @@ final class BookStore: ObservableObject {
         guard !query.isEmpty, let re = Self.makeRegex(query, regex: regex) else { return 0 }
         let template = regex ? replacement : NSRegularExpression.escapedTemplate(for: replacement)
         var total = 0
+        var touchedCurrent = false
         for ch in allChapters where onlyChapter == nil || onlyChapter == ch.id {
             let text = readChapter(ch.id)
             let range = NSRange(location: 0, length: (text as NSString).length)
@@ -353,12 +392,15 @@ final class BookStore: ObservableObject {
             guard n > 0 else { continue }
             snapshot(ch.id, text)
             let newText = re.stringByReplacingMatches(in: text, range: range, withTemplate: template)
-            try? Data(newText.utf8).write(to: chapterURL(ch.id), options: .atomic)
+            let url = chapterURL(ch.id)
+            io.sync { try? Data(newText.utf8).write(to: url, options: .atomic) }
             stats.setCount(ch.id, WordCounter.count(newText), countTowardToday: false)
             total += n
+            if ch.id == selectedChapterID { touchedCurrent = true }
         }
         stats.persist()
-        if total > 0 { reloadToken += 1 }
+        // 只有当前章节被改了才重载编辑器，别的章节被替换时不打断正在写的这章（保留撤销和滚动位置）
+        if touchedCurrent { reloadToken += 1 }
         return total
     }
 
@@ -469,6 +511,14 @@ final class StatsStore: ObservableObject {
         let s = BookStats(chapterCounts: counts, daily: daily)
         guard let d = try? JSONEncoder.app.encode(s) else { return }
         try? d.write(to: url, options: .atomic)
+    }
+
+    /// 自动保存用：主线程只做编码（很小），写盘放到后台队列
+    func persist(on queue: DispatchQueue) {
+        let s = BookStats(chapterCounts: counts, daily: daily)
+        guard let d = try? JSONEncoder.app.encode(s) else { return }
+        let url = self.url
+        queue.async { try? d.write(to: url, options: .atomic) }
     }
 }
 
