@@ -73,6 +73,7 @@ final class AppModel: ObservableObject {
     @Published var showCleanup = false
     @Published var showRenumber = false
     @Published var showBookCheck = false
+    @Published var showWelcome = false
     /// 拖到窗口上的书稿文件，导入面板打开时读取
     var pendingImportURL: URL?
     @Published var focusMode = false
@@ -274,6 +275,10 @@ struct AppCommands: Commands {
             Button("全书搜索替换…") { app.showSearch = true }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             Button("排版整理（标点、空格、空行）…") { app.showCleanup = true }
+        }
+        CommandGroup(replacing: .help) {
+            Button("欢迎与快捷键") { app.showWelcome = true }
+            Button("打开示例书（功能说明）") { app.openSampleBook() }
         }
         CommandMenu("章节") {
             Button("上一章") { app.selectAdjacentChapter(-1) }

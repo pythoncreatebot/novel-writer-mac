@@ -338,6 +338,18 @@ enum IOCheck {
         check(emptyStore.stats.total == emptyStore.allChapters.reduce(0) { $0 + WordCounter.count(emptyStore.readChapter($1.id)) },
               "导入到空书：字数统计正确")
 
+        // 示例书：能建出来，体检干净（没有空章、待办、半角标点）
+        let sampleFolder = outputDir.appendingPathComponent("sample-book", isDirectory: true)
+        try? fm.removeItem(at: sampleFolder)
+        if (try? BookStore.createBook(SampleBook.book, in: sampleFolder)) != nil {
+            let s = BookStore(folder: sampleFolder, defaultTitle: "")
+            let issues = BookCheck.run(s, minWords: 0)
+            check(s.allChapters.count == 6 && issues.isEmpty, "示例书：6 章，体检无问题",
+                  issues.map { "\($0.kind.rawValue):\($0.chapterTitle)" }.joined(separator: "，"))
+        } else {
+            check(false, "建示例书")
+        }
+
         // 书稿体检
         let checkFolder = outputDir.appendingPathComponent("check-book", isDirectory: true)
         try? fm.removeItem(at: checkFolder)
