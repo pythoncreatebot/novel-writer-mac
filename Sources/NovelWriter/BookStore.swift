@@ -175,6 +175,11 @@ final class BookStore: ObservableObject {
         } else {
             manifest.volumes[manifest.volumes.count - 1].chapters.append(ch)
         }
+        let suggested = suggestedTitle(for: ch.id)
+        if suggested != ch.title, let vi = volumeIndex(containing: ch.id),
+           let ci = manifest.volumes[vi].chapters.firstIndex(where: { $0.id == ch.id }) {
+            manifest.volumes[vi].chapters[ci].title = suggested
+        }
         saveManifest()
         selectedChapterID = ch.id
         renamingID = ch.id
