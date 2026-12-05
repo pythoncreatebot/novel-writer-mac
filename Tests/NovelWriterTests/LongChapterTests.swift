@@ -184,6 +184,25 @@ final class LongChapterTests: XCTestCase {
             w.close()
         }
         Perf.report("启动·第二次开主窗口（框架已加载）", ms: again)
+        // 反复开主窗口时抓调用栈，看首屏时间花在哪
+        if let dir = ProcessInfo.processInfo.environment["PERF_REPORT"].map({ URL(fileURLWithPath: $0).deletingLastPathComponent() }) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+            p.arguments = [String(ProcessInfo.processInfo.processIdentifier), "4", "1", "-mayDie",
+                           "-file", dir.appendingPathComponent("profile-startup.txt").path]
+            try? p.run()
+            while p.isRunning {
+                let host = NSHostingView(rootView: RootView(app: app!).frame(width: 1360, height: 860))
+                let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
+                                 styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false
+                w.contentView = host
+                w.orderFrontRegardless()
+                RunLoop.main.run(until: Date())
+                w.displayIfNeeded()
+                w.close()
+            }
+        }
         window?.close()
         Perf.report("启动·读书稿（AppModel）", ms: model)
         Perf.report("启动·主窗口第一次画出来", ms: ui)
