@@ -10,6 +10,8 @@ struct SidebarView: View {
     @State private var filter = ""
     /// 当前在列表可视区里的章节行（只记录，不触发重画）
     @State private var visibleRows = VisibleRows()
+    /// 每次写盘后加一：章节、卷的字数跟着刷新（不跟每次按键刷新）
+    @State private var savedVersion = 0
 
     private var filteredChapters: [(ChapterMeta, String)] {
         let q = filter.trimmingCharacters(in: .whitespaces)
@@ -34,6 +36,7 @@ struct SidebarView: View {
                 .overlay { if filteredChapters.isEmpty { Text("没有匹配的章节").foregroundStyle(.secondary) } }
             } else {
             let targets = store.manifest.volumes.map { VolumeRef(id: $0.id, title: $0.title) }
+            let _ = savedVersion   // 读一下：写盘后整列表重新取字数
             ScrollViewReader { proxy in
             List(selection: $store.selectedChapterID) {
                 ForEach(store.manifest.volumes) { volume in
@@ -57,7 +60,8 @@ struct SidebarView: View {
                             acceptDrop(providers, volume: volume.id, index: index)
                         }
                     } header: {
-                        VolumeHeader(store: store, volume: volume)
+                        VolumeHeader(store: store, volume: volume,
+                                     words: volume.chapters.reduce(0) { $0 + (store.stats.counts[$1.id] ?? 0) })
                             .contextMenu { volumeMenu(volume) }
                             .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
                                 acceptDrop(providers, volume: volume.id, index: volume.chapters.count)
@@ -89,6 +93,7 @@ struct SidebarView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
+        .onReceive(store.stats.$lastSaved.dropFirst()) { _ in savedVersion &+= 1 }
         .searchable(text: $filter, placement: .sidebar, prompt: "查找章节")
         .alert("删除整卷？", isPresented: Binding(get: { confirmDeleteVolume != nil }, set: { if !$0 { confirmDeleteVolume = nil } }),
                presenting: confirmDeleteVolume) { v in
@@ -193,6 +198,8 @@ private struct ChapterRow: View, Equatable {
 private struct VolumeHeader: View {
     @ObservedObject var store: BookStore
     let volume: Volume
+    /// 本卷字数（由列表传入，写盘后跟着刷新）
+    let words: Int
 
     static func short(_ n: Int) -> String {
         n >= 10000 ? String(format: "%.1f万字", Double(n) / 10000) : "\(n)字"
@@ -208,7 +215,7 @@ private struct VolumeHeader: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 // 本卷章数和字数
-                Text("\(volume.chapters.count) 章 · \(Self.short(volume.chapters.reduce(0) { $0 + (store.stats.counts[$1.id] ?? 0) }))")
+                Text("\(volume.chapters.count) 章 · \(Self.short(words))")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }

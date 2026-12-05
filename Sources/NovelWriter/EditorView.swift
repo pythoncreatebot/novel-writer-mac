@@ -351,7 +351,10 @@ final class NovelTextView: NSTextView {
     func topVisibleChar() -> Int {
         guard let lm = layoutManager, let tc = textContainer, (textStorage?.length ?? 0) > 0 else { return 0 }
         let origin = textContainerOrigin
-        let p = NSPoint(x: 1, y: max(0, visibleRect.minY - origin.y))
+        // 用滚动视图的实际位置（visibleRect 会被窗口裁剪，在屏幕外/被遮挡时不准）；
+        // 工具栏下方被遮住的部分不算
+        let top = (enclosingScrollView.map { $0.contentView.bounds.minY + $0.contentView.contentInsets.top }) ?? visibleRect.minY
+        let p = NSPoint(x: 1, y: max(0, top - origin.y))
         let glyph = lm.glyphIndex(for: p, in: tc)
         return lm.characterIndexForGlyph(at: glyph)
     }
@@ -367,7 +370,7 @@ final class NovelTextView: NSTextView {
         lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(len, c + 2000)))
         let rect = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: c), effectiveRange: nil)
         let clip = sv.contentView
-        let y = rect.minY + textContainerOrigin.y
+        let y = rect.minY + textContainerOrigin.y - clip.contentInsets.top
         if frame.height < y + clip.bounds.height {
             setFrameSize(NSSize(width: frame.width, height: y + clip.bounds.height))
         }
