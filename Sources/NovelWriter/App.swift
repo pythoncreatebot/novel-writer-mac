@@ -269,6 +269,7 @@ struct AppCommands: Commands {
             Divider()
             Button("导出…") { app.showExport = true }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
+            Button("导出设定集（设定库、大纲、梗概）…") { NotesExport.run(app.store) }
             Button("立即备份到 iCloud 云盘") { app.backup(silent: false) }
         }
         CommandGroup(after: .textEditing) {
