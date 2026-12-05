@@ -106,6 +106,8 @@ struct HistorySheet: View {
     @State private var snaps: [BookStore.Snapshot] = []
     @State private var selected: BookStore.Snapshot?
     @State private var preview = ""
+    @State private var compare = SelfTest.isActive // 自检时直接截对比视图
+    @State private var current = ""
 
     private static let fmt: DateFormatter = {
         let f = DateFormatter()
@@ -121,7 +123,7 @@ struct HistorySheet: View {
                     Text(Self.fmt.string(from: s.date)).tag(s)
                 }
                 .frame(minWidth: 170, maxWidth: 220)
-                ReadOnlyText(text: preview)
+                ReadOnlyText(text: preview, compareTo: compare ? current : nil)
                     .frame(minWidth: 380)
             }
             HStack {
@@ -129,6 +131,8 @@ struct HistorySheet: View {
                         "\(WordCounter.count(preview)) 字")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Toggle("对比当前正文", isOn: $compare)
+                    .help("红色删除线：这个版本有、现在没有；绿色：现在新增的段落")
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("恢复到这个版本") {
                     if let s = selected { store.restore(s, to: chapterID); dismiss() }
@@ -142,6 +146,7 @@ struct HistorySheet: View {
         .onAppear {
             store.flushHandler?()
             snaps = store.snapshots(chapterID)
+            current = store.readChapter(chapterID)
             selected = snaps.first
         }
         .onChange(of: selected) { s in
@@ -200,6 +205,11 @@ struct TrashSheet: View {
 /// 只读预览（大段文字用原生文本视图，避免 SwiftUI Text 卡顿）
 struct ReadOnlyText: NSViewRepresentable {
     let text: String
+    /// 不为空时显示对比：text 为旧版本，compareTo 为当前正文
+    var compareTo: String? = nil
+
+    final class Coordinator { var lastKey = "" }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
         let storage = NSTextStorage()
@@ -220,15 +230,58 @@ struct ReadOnlyText: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let tv = scroll.documentView as? NSTextView, tv.string != text else { return }
+        let key = text + "\u{0}" + (compareTo ?? "\u{1}")
+        guard let tv = scroll.documentView as? NSTextView, context.coordinator.lastKey != key else { return }
+        context.coordinator.lastKey = key
         let p = NSMutableParagraphStyle()
         p.lineHeightMultiple = 1.5
         p.paragraphSpacing = 6
         p.firstLineHeadIndent = 28
-        tv.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
+        let base: [NSAttributedString.Key: Any] = [
             .font: EditorFormat.font(family: "Songti SC", size: 14),
             .paragraphStyle: p,
             .foregroundColor: NSColor.textColor,
-        ]))
+        ]
+        guard let current = compareTo else {
+            tv.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: base))
+            return
+        }
+        // 按段落对比：红色删除线 = 这个版本有、现在没有；绿色 = 现在新增
+        let old = text.components(separatedBy: "\n")
+        let new = current.components(separatedBy: "\n")
+        let diff = new.difference(from: old)
+        var removed = Set<Int>(), inserted = Set<Int>()
+        for change in diff {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): inserted.insert(offset)
+            }
+        }
+        var removedAttrs = base
+        removedAttrs[.foregroundColor] = NSColor.systemRed
+        removedAttrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+        removedAttrs[.backgroundColor] = NSColor.systemRed.withAlphaComponent(0.08)
+        var insertedAttrs = base
+        insertedAttrs[.foregroundColor] = NSColor.systemGreen
+        insertedAttrs[.backgroundColor] = NSColor.systemGreen.withAlphaComponent(0.10)
+        var dimAttrs = base
+        dimAttrs[.foregroundColor] = NSColor.secondaryLabelColor
+
+        let out = NSMutableAttributedString()
+        var i = 0, j = 0
+        while i < old.count || j < new.count {
+            if i < old.count && removed.contains(i) {
+                out.append(NSAttributedString(string: old[i] + "\n", attributes: removedAttrs)); i += 1
+            } else if j < new.count && inserted.contains(j) {
+                out.append(NSAttributedString(string: new[j] + "\n", attributes: insertedAttrs)); j += 1
+            } else {
+                if j < new.count { out.append(NSAttributedString(string: new[j] + "\n", attributes: dimAttrs)) }
+                i += 1; j += 1
+            }
+        }
+        if removed.isEmpty && inserted.isEmpty {
+            out.insert(NSAttributedString(string: "（和当前正文完全一样）\n", attributes: dimAttrs), at: 0)
+        }
+        tv.textStorage?.setAttributedString(out)
     }
 }
