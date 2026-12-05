@@ -1,0 +1,186 @@
+{
+  "checks" : [
+    {
+      "detail" : "",
+      "name" : "窗口已显示",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "编辑器已加载",
+      "ok" : true
+    },
+    {
+      "detail" : "\/var\/folders\/9d\/l02zfgrs7c16twd3wbpdmhkc0000gn\/T\/tmp.Agi8gCJfhY\/书库\/自检测试书",
+      "name" : "新书已打开",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "打字进入编辑器",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "组字期间标记文本保留",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "组字中的拼音不写盘",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "组字上屏",
+      "ok" : true
+    },
+    {
+      "detail" : "45 字符",
+      "name" : "自动保存写盘",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "状态栏显示已保存",
+      "ok" : true
+    },
+    {
+      "detail" : "44",
+      "name" : "本章字数统计",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "第二章写盘",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "切回第一章内容正确",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "切到第二章内容正确",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "新建卷",
+      "ok" : true
+    },
+    {
+      "detail" : "2 个",
+      "name" : "历史版本",
+      "ok" : true
+    },
+    {
+      "detail" : "2 处",
+      "name" : "全书搜索",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "全书替换",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "删除进回收站",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "从回收站恢复",
+      "ok" : true
+    },
+    {
+      "detail" : "250 字节 0ms ",
+      "name" : "导出 txt",
+      "ok" : true
+    },
+    {
+      "detail" : "255 字节 0ms ",
+      "name" : "导出 webTxt",
+      "ok" : true
+    },
+    {
+      "detail" : "160 字节 0ms ",
+      "name" : "导出 chapterFiles",
+      "ok" : true
+    },
+    {
+      "detail" : "6830 字节 2ms ",
+      "name" : "导出 docx",
+      "ok" : true
+    },
+    {
+      "detail" : "22497 字节 296ms ",
+      "name" : "导出 pdf",
+      "ok" : true
+    },
+    {
+      "detail" : "78130 字节 23ms ",
+      "name" : "导出 epub",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "网文格式段首全角空格",
+      "ok" : true
+    },
+    {
+      "detail" : "4 页",
+      "name" : "PDF 可读、按章分页",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "弹窗 07-全书搜索替换",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "弹窗 08-历史版本",
+      "ok" : true
+    },
+    {
+      "detail" : "",
+      "name" : "弹窗 09-导出",
+      "ok" : true
+    },
+    {
+      "detail" : "自检测试书（恢复 2026-12-05）",
+      "name" : "从备份恢复成新书",
+      "ok" : true
+    },
+    {
+      "detail" : "594000 字",
+      "name" : "大书字数",
+      "ok" : true
+    },
+    {
+      "detail" : "视图 813 \/ 可见 813 \/ 文字右缘 785",
+      "name" : "正文不超出可见宽度",
+      "ok" : true
+    },
+    {
+      "detail" : "19800 处",
+      "name" : "大书搜索命中",
+      "ok" : true
+    }
+  ],
+  "passed" : true,
+  "timings" : {
+    "全书搜索(ms)" : 12.467026710510254,
+    "再次打开50万字书(ms)" : 9.2955231666564941,
+    "切章最慢(ms)" : 67.989945411682129,
+    "切章平均(ms)" : 51.537013053894043,
+    "大书打字单字最慢(ms)" : 1.3248920440673828,
+    "导出50万字EPUB(ms)" : 145.7819938659668,
+    "打字单字P95(ms)" : 2.1579265594482422,
+    "打字单字平均(ms)" : 3.6193659139233967,
+    "打开50万字书(首次，含统计)(ms)" : 547.36208915710449
+  }
+}
