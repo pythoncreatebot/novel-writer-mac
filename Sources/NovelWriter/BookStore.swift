@@ -114,11 +114,18 @@ final class BookStore: ObservableObject {
     /// count 由调用方给出时不再重新数字。
     func writeChapter(_ id: UUID, _ text: String, count: Int? = nil) {
         let url = chapterURL(id)
+        let stats = self.stats
         io.async {
             do {
                 try Data(text.utf8).write(to: url, options: .atomic)
+                Task { @MainActor in
+                    stats.lastSaved = Date()
+                    stats.saveError = nil
+                }
             } catch {
                 NSLog("保存失败: \(error)")
+                let message = "保存失败：\(error.localizedDescription)"
+                Task { @MainActor in stats.saveError = message }
             }
         }
         stats.setCount(id, count ?? WordCounter.count(text), countTowardToday: true)
@@ -465,9 +472,16 @@ final class StatsStore: ObservableObject {
     @Published private(set) var today = 0
     /// 编辑器里当前章节的实时字数
     @Published var currentChapter = 0
+    /// 今日写作时长（秒）
+    @Published private(set) var todaySeconds: Double = 0
+    /// 最近一次成功写盘的时间；写盘失败时 saveError 不为空
+    @Published var lastSaved: Date?
+    @Published var saveError: String?
 
     private(set) var counts: [UUID: Int]
     private var daily: [String: Int]
+    private var dailySeconds: [String: Double]
+    private var lastEditAt: Date?
     private let url: URL
 
     init(url: URL) {
@@ -475,8 +489,10 @@ final class StatsStore: ObservableObject {
         let s = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder.app.decode(BookStats.self, from: $0) } ?? BookStats()
         counts = s.chapterCounts
         daily = s.daily
+        dailySeconds = s.dailySeconds ?? [:]
         total = counts.values.reduce(0, +)
         today = daily[DayKey.string()] ?? 0
+        todaySeconds = dailySeconds[DayKey.string()] ?? 0
     }
 
     func setCount(_ id: UUID, _ n: Int, countTowardToday: Bool) {
@@ -486,6 +502,12 @@ final class StatsStore: ObservableObject {
             let key = DayKey.string()
             daily[key, default: 0] += n - old
             today = daily[key] ?? 0
+            let now = Date()
+            if let last = lastEditAt, now.timeIntervalSince(last) < 120 {
+                dailySeconds[key, default: 0] += now.timeIntervalSince(last)
+            }
+            lastEditAt = now
+            todaySeconds = dailySeconds[key] ?? 0
         }
         total += n - old
     }
@@ -508,14 +530,14 @@ final class StatsStore: ObservableObject {
     }
 
     func persist() {
-        let s = BookStats(chapterCounts: counts, daily: daily)
+        let s = BookStats(chapterCounts: counts, daily: daily, dailySeconds: dailySeconds)
         guard let d = try? JSONEncoder.app.encode(s) else { return }
         try? d.write(to: url, options: .atomic)
     }
 
     /// 自动保存用：主线程只做编码（很小），写盘放到后台队列
     func persist(on queue: DispatchQueue) {
-        let s = BookStats(chapterCounts: counts, daily: daily)
+        let s = BookStats(chapterCounts: counts, daily: daily, dailySeconds: dailySeconds)
         guard let d = try? JSONEncoder.app.encode(s) else { return }
         let url = self.url
         queue.async { try? d.write(to: url, options: .atomic) }

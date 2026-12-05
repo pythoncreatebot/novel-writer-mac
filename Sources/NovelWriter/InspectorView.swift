@@ -308,6 +308,16 @@ private struct StatsPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 statRow("今日", stats.today, sub: "目标 \(goal)")
                 ProgressView(value: min(1, Double(max(0, stats.today)) / Double(max(goal, 1))))
+                if stats.todaySeconds >= 60 {
+                    let minutes = Int(stats.todaySeconds / 60)
+                    let speed = Int(Double(max(0, stats.today)) / (stats.todaySeconds / 3600))
+                    HStack {
+                        Text("今日写作").foregroundStyle(.secondary)
+                        Spacer()
+                        Text(minutes >= 60 ? "\(minutes / 60) 小时 \(minutes % 60) 分" : "\(minutes) 分钟")
+                        Text("约 \(speed.formatted()) 字/小时").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 statRow("本章", stats.currentChapter, sub: nil)
                 statRow("全书", stats.total, sub: nil)
                 Stepper(value: $goal, in: 500...30000, step: 500) {

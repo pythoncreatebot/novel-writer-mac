@@ -71,6 +71,8 @@ struct BookStats: Codable {
     var chapterCounts: [UUID: Int] = [:]
     /// yyyy-MM-dd -> 当日净增字数
     var daily: [String: Int] = [:]
+    /// yyyy-MM-dd -> 当日实际写作秒数（两次输入间隔不超过 2 分钟才算在写）
+    var dailySeconds: [String: Double]? = nil
 }
 
 // MARK: - 回收站（trash/trash.json）
