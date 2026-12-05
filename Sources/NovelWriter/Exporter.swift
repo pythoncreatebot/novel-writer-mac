@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import PDFKit
 import UniformTypeIdentifiers
 
 enum ExportFormat: String, CaseIterable, Identifiable {
@@ -370,7 +371,18 @@ enum Exporter {
         }
         // 每卷、每章另起一页（章节紧跟卷名时不再分页）
         var breakChars: [Int] = []
-        add(book.title, font: NSFontManager.shared.convert(titleFont, toSize: 26), style: center)
+        // 扉页：书名和作者放在页面上部三分之一处
+        let cover = NSMutableParagraphStyle()
+        cover.alignment = .center
+        cover.paragraphSpacingBefore = 200
+        cover.paragraphSpacing = 24
+        add(book.title, font: NSFontManager.shared.convert(titleFont, toSize: 26), style: cover)
+        let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !author.isEmpty {
+            let byline = NSMutableParagraphStyle()
+            byline.alignment = .center
+            add(author + " 著", font: EditorFormat.font(family: "Songti SC", size: 14), style: byline)
+        }
         for part in book.parts {
             var justBroke = false
             if book.includeVolumeTitles {
@@ -428,6 +440,65 @@ enum Exporter {
         op.showsPrintPanel = false
         op.showsProgressPanel = false
         if !op.run() { throw CocoaError(.fileWriteUnknown) }
+        addPDFOutline(book, at: url)
+    }
+
+    /// 给 PDF 加书签目录（预览的侧栏里能按卷、章跳转）和书名、作者信息。
+    /// 卷、章都从新页开始，按顺序找开头几行是该标题的页。
+    static func addPDFOutline(_ book: ExportBook, at url: URL) {
+        guard let doc = PDFDocument(url: url) else { return }
+        var attrs = doc.documentAttributes ?? [:]
+        attrs[PDFDocumentAttribute.titleAttribute] = book.title
+        if !book.author.isEmpty { attrs[PDFDocumentAttribute.authorAttribute] = book.author }
+        attrs[PDFDocumentAttribute.creatorAttribute] = "小说写作"
+        doc.documentAttributes = attrs
+
+        // PDF 里提取出的文字常把“一”“人”等字映射成康熙部首（⼀ ⼈），NFKC 归一后再比
+        func norm(_ s: String) -> String {
+            s.precomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).joined()
+        }
+        let heads: [[String]] = (0..<doc.pageCount).map { i in
+            let lines = (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines)
+                .map(norm).filter { !$0.isEmpty }
+            return Array(lines.prefix(3)) // 页脚可能被提取在最前面
+        }
+        var cursor = 1 // 第 0 页是扉页
+        func findPage(_ title: String) -> PDFPage? {
+            let t = norm(title)
+            guard !t.isEmpty else { return nil }
+            var i = cursor
+            while i < heads.count {
+                if heads[i].contains(where: { $0 == t || $0.hasPrefix(t) }) {
+                    cursor = i
+                    return doc.page(at: i)
+                }
+                i += 1
+            }
+            return nil
+        }
+        func item(_ title: String, _ page: PDFPage) -> PDFOutline {
+            let o = PDFOutline()
+            o.label = title
+            o.destination = PDFDestination(page: page, at: NSPoint(x: 0, y: page.bounds(for: .mediaBox).height))
+            return o
+        }
+        let root = PDFOutline()
+        for part in book.parts {
+            var parent = root
+            if book.includeVolumeTitles, let page = findPage(part.title) {
+                let v = item(part.title, page)
+                root.insertChild(v, at: root.numberOfChildren)
+                parent = v
+            }
+            for ch in part.chapters {
+                guard let page = findPage(ch.title) else { continue }
+                parent.insertChild(item(ch.title, page), at: parent.numberOfChildren)
+            }
+            if parent !== root { parent.isOpen = true }
+        }
+        guard root.numberOfChildren > 0 else { doc.write(to: url); return }
+        doc.outlineRoot = root
+        doc.write(to: url)
     }
 }
 
