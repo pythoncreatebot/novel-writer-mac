@@ -163,6 +163,8 @@ struct EditorView: NSViewRepresentable {
                 } else if let id, let pos = self.store.position(id), NSMaxRange(pos.selection) <= len, pos.topChar <= len {
                     tv.setSelectedRange(pos.selection)
                     tv.scroll(toTopChar: pos.topChar)
+                    // 滚动位置按排版估算，可能差几行；至少保证光标在可视区里
+                    tv.scrollRangeToVisible(pos.selection)
                 } else {
                     tv.setSelectedRange(NSRange(location: 0, length: 0))
                     tv.scroll(.zero)

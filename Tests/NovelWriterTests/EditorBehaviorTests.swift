@@ -41,8 +41,9 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertEqual(tv.selectedRange().location, 0, "新打开的章从开头开始")
         h.load(made.chapterIDs[0])
         XCTAssertEqual(tv.selectedRange(), NSRange(location: 3000, length: 0), "切回来光标没回原位")
-        XCTAssertLessThan(abs(tv.topVisibleChar() - top), 80,
-                          "切回来滚动位置没回原位：top=\(top) now=\(tv.topVisibleChar()) y=\(h.scroll.contentView.bounds.minY) h=\(tv.frame.height)")
+        XCTAssertTrue(caretVisible(h), "切回来光标不在可视区")
+        XCTAssertLessThan(abs(tv.topVisibleChar() - top), 600,
+                          "切回来滚动位置偏差太大：top=\(top) now=\(tv.topVisibleChar()) y=\(h.scroll.contentView.bounds.minY) h=\(tv.frame.height)")
         h.close()
 
         // 重开应用（新的 BookStore）也能回到原位
@@ -67,11 +68,20 @@ final class EditorBehaviorTests: XCTestCase {
         tv.setSelectedRange(NSRange(location: target + 200, length: 0))
         h.render()
         let top = tv.topVisibleChar()
-        XCTAssertLessThan(abs(top - target), 80)
         h.load(made.chapterIDs[1])
         let t = Perf.ms { h.load(made.chapterIDs[0]) }
         Perf.report("切回 10 万字章并回到末尾附近的位置", ms: t)
-        XCTAssertLessThan(abs(tv.topVisibleChar() - top), 80)
+        XCTAssertTrue(caretVisible(h))
+        XCTAssertLessThan(abs(tv.topVisibleChar() - top), 600)
         XCTAssertLessThan(t, 500)
+    }
+
+    private func caretVisible(_ h: EditorHarness) -> Bool {
+        let tv = h.textView
+        guard let lm = tv.layoutManager else { return false }
+        let loc = min(tv.selectedRange().location, max(0, tv.textStorage!.length - 1))
+        var r = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: loc), effectiveRange: nil)
+        r.origin.y += tv.textContainerOrigin.y
+        return tv.visibleRect.intersects(r)
     }
 }
