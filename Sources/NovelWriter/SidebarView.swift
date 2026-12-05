@@ -78,6 +78,11 @@ struct SidebarView: View {
                 guard let id else { return }
                 proxy.scrollTo(id)
             }
+            // 打开书时上次停在后面的章节，也要让它出现在列表可视区
+            .onAppear {
+                guard let id = store.selectedChapterID else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(id, anchor: .center) }
+            }
             }
             }
 
