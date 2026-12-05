@@ -70,6 +70,13 @@ enum IOCheck {
         let short = Importer.split(Importer.textLines("只有一段。"), title: "书")
         check(titles(short) == [["第一章"]], "短文成为第一章", "\(titles(short))")
 
+        let bracket = Importer.split(Importer.textLines("【第一章 风起】\n正文\n[第二章 云涌]\n正文"), title: "书")
+        check(titles(bracket) == [["第一章 风起", "第二章 云涌"]], "【第一章】带括号的章名", "\(titles(bracket))")
+        let numeric = Importer.split(Importer.textLines("1. 风起\n正文一\n2、云涌\n正文二\n3 落幕\n正文三"), title: "书")
+        check(titles(numeric) == [["1. 风起", "2、云涌", "3 落幕"]], "“1. 风起”这类纯数字章名（连续 3 个以上）", "\(titles(numeric))")
+        let list = Importer.split(Importer.textLines("第一章 开始\n要做的事：\n1. 买菜\n2. 做饭\n3. 洗碗"), title: "书")
+        check(titles(list) == [["第一章 开始"]], "正文里的编号列表不当章名", "\(titles(list))")
+
         // 2. 编码
         log.append("")
         log.append("## 文本编码")

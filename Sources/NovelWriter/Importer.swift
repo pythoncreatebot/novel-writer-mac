@@ -240,7 +240,31 @@ enum Importer {
     static let volumeRegex = try! NSRegularExpression(pattern: "^第[\(numerals)]+[卷部册](?=\(sep)|$)|^(卷[\(numerals)]+)(?=\(sep)|$)")
 
     static func clean(_ line: String) -> String {
-        line.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}\u{00A0}\u{FEFF}\t")))
+        let t = line.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}\u{00A0}\u{FEFF}\t")))
+        // 【第一章 风起】、[第一章]、〖第一卷〗：去掉外面的括号
+        let pairs: [Character: Character] = ["【": "】", "[": "]", "〖": "〗", "［": "］", "《": "》"]
+        if let f = t.first, let close = pairs[f], t.last == close, t.count > 2 {
+            let inner = String(t.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            if isChapterTitle(inner) || isVolumeTitle(inner) { return inner }
+        }
+        return t
+    }
+
+    /// “1. 风起”“12、重逢”这类纯数字章名：至少 3 个、编号大致连续才认，避免把正文里的列表当章名
+    static let numericTitleRegex = try! NSRegularExpression(pattern: "^([0-9]{1,4})[.、．:：\\s]\\s*\\S.{0,30}$")
+    static func numericTitleIndices(_ lines: [SourceLine]) -> Set<Int> {
+        var hits: [(Int, Int)] = []
+        for (i, l) in lines.enumerated() where l.text.count <= 36 && !looksLikeSentence(l.text) {
+            let ns = l.text as NSString
+            if let m = numericTitleRegex.firstMatch(in: l.text, range: NSRange(location: 0, length: ns.length)),
+               let n = Int(ns.substring(with: m.range(at: 1))) {
+                hits.append((i, n))
+            }
+        }
+        guard hits.count >= 3 else { return [] }
+        let consecutive = zip(hits, hits.dropFirst()).filter { $1.1 == $0.1 + 1 }.count
+        guard Double(consecutive) >= Double(hits.count - 1) * 0.8 else { return [] }
+        return Set(hits.map(\.0))
     }
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
@@ -272,6 +296,7 @@ enum Importer {
         let cleaned = lines.map { SourceLine(text: clean($0.text), headingLevel: $0.headingLevel) }
         let regexChapters = cleaned.filter { isChapterTitle($0.text) }.count
         let headingLevels = Set(cleaned.compactMap(\.headingLevel))
+        let numeric = regexChapters == 0 && headingLevels.isEmpty ? numericTitleIndices(cleaned) : []
 
         enum Kind { case volume, chapter, body }
         func kind(_ l: SourceLine) -> Kind {
@@ -311,8 +336,8 @@ enum Importer {
             curVolume = nil
         }
 
-        for l in cleaned {
-            switch kind(l) {
+        for (index, l) in cleaned.enumerated() {
+            switch numeric.contains(index) ? .chapter : kind(l) {
             case .volume:
                 closeVolume()
                 curVolume = ImportedBook.Volume(title: l.text, chapters: [])
@@ -358,7 +383,7 @@ enum Importer {
 
 
         // 一章都没认出来、又很长：按段落切成若干部分
-        if regexChapters == 0 && headingLevels.isEmpty, volumes.count == 1, volumes[0].chapters.count == 1 {
+        if regexChapters == 0 && headingLevels.isEmpty && numeric.isEmpty, volumes.count == 1, volumes[0].chapters.count == 1 {
             let text = volumes[0].chapters[0].text
             if text.count > 30_000 {
                 volumes[0].chapters = chunk(text, size: 8_000)
