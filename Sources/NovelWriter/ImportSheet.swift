@@ -28,6 +28,13 @@ extension BookStore {
     /// 追加到当前书末尾（每个导入的卷成为新卷）
     func appendImported(_ book: ImportedBook) {
         flushHandler?()
+        // 当前书还是空的（只有一个空章节）：导入的内容直接替换它，不留空的“第一章”
+        if allChapters.count == 1, let only = allChapters.first, readChapter(only.id).isEmpty {
+            manifest.volumes.removeAll()
+            try? FileManager.default.removeItem(at: chapterURL(only.id))
+            stats.remove(only.id)
+            stats.recalcTotal(validIDs: [])
+        }
         var first: UUID?
         for v in book.volumes {
             var vol = Volume(title: v.title)
@@ -138,7 +145,7 @@ struct ImportSheet: View {
 
     @ViewBuilder
     private func preview(_ book: ImportedBook) -> some View {
-        TextField("书名", text: $title).textFieldStyle(.roundedBorder).disabled(intoCurrent)
+        TextField("书名", text: $title).textFieldStyle(.roundedBorder).disabled(intoCurrent && !currentIsEmpty)
         Text("识别出 \(book.volumes.count) 卷、\(book.chapterCount) 章，共 \(book.wordCount.formatted()) 字"
              + (book.author.isEmpty ? "" : "，作者：\(book.author)"))
             .font(.callout)
@@ -159,7 +166,8 @@ struct ImportSheet: View {
         .listStyle(.inset)
         Picker("导入到", selection: $intoCurrent) {
             Text("新建一本书").tag(false)
-            Text("追加到《\(app.store.manifest.title)》末尾").tag(true)
+            Text(currentIsEmpty ? "放进当前这本空书（《\(app.store.manifest.title)》，用上面的书名）"
+                                : "追加到《\(app.store.manifest.title)》末尾").tag(true)
         }
         .pickerStyle(.radioGroup)
         Text("按“第X章”“第X卷”“序章、楔子、番外”等标题自动分章；Word 里的“标题”样式也会识别。文件开头的目录会自动去掉。导入后可以在左侧拖动和重命名。")
@@ -195,6 +203,8 @@ struct ImportSheet: View {
             case .success(let b):
                 book = b
                 title = b.title
+                // 刚装好应用、书架里只有一本空书时，默认直接放进去，免得多出一本空书
+                intoCurrent = currentIsEmpty
             case .failure(let e):
                 book = nil
                 error = (e as? LocalizedError)?.errorDescription ?? e.localizedDescription
@@ -202,10 +212,23 @@ struct ImportSheet: View {
         }
     }
 
+    /// 当前书只有一个空章节
+    private var currentIsEmpty: Bool {
+        app.store.allChapters.count <= 1 && app.store.stats.total == 0
+    }
+
     private func commit() {
         guard var b = book else { return }
         if intoCurrent {
+            let wasEmpty = currentIsEmpty
             app.store.appendImported(b)
+            let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if wasEmpty, !t.isEmpty {
+                app.store.manifest.title = t
+                if b.author.isEmpty == false { app.store.manifest.author = b.author }
+                app.store.saveManifest()
+                app.objectWillChange.send()
+            }
             dismiss()
             return
         }

@@ -70,6 +70,13 @@ enum IOCheck {
         let short = Importer.split(Importer.textLines("只有一段。"), title: "书")
         check(titles(short) == [["第一章"]], "短文成为第一章", "\(titles(short))")
 
+        let bracket = Importer.split(Importer.textLines("【第一章 风起】\n正文\n[第二章 云涌]\n正文"), title: "书")
+        check(titles(bracket) == [["第一章 风起", "第二章 云涌"]], "【第一章】带括号的章名", "\(titles(bracket))")
+        let numeric = Importer.split(Importer.textLines("1. 风起\n正文一\n2、云涌\n正文二\n3 落幕\n正文三"), title: "书")
+        check(titles(numeric) == [["1. 风起", "2、云涌", "3 落幕"]], "“1. 风起”这类纯数字章名（连续 3 个以上）", "\(titles(numeric))")
+        let list = Importer.split(Importer.textLines("第一章 开始\n要做的事：\n1. 买菜\n2. 做饭\n3. 洗碗"), title: "书")
+        check(titles(list) == [["第一章 开始"]], "正文里的编号列表不当章名", "\(titles(list))")
+
         // 2. 编码
         log.append("")
         log.append("## 文本编码")
@@ -320,6 +327,16 @@ enum IOCheck {
         } else {
             check(false, "建章节操作测试书")
         }
+
+        // 追加到空书：替换掉默认的空章节
+        let emptyFolder = outputDir.appendingPathComponent("empty-book", isDirectory: true)
+        try? fm.removeItem(at: emptyFolder)
+        let emptyStore = BookStore(folder: emptyFolder, defaultTitle: "空书")
+        emptyStore.appendImported(Importer.split(Importer.textLines(sampleTXT), title: "测试之书"))
+        check(emptyStore.manifest.volumes.map(\.title) == ["第一卷 少年", "第二卷 江湖"] && emptyStore.allChapters.count == 5,
+              "导入到空书：不留默认的空“第一章”", "\(emptyStore.manifest.volumes.map(\.title))")
+        check(emptyStore.stats.total == emptyStore.allChapters.reduce(0) { $0 + WordCounter.count(emptyStore.readChapter($1.id)) },
+              "导入到空书：字数统计正确")
 
         // 书稿体检
         let checkFolder = outputDir.appendingPathComponent("check-book", isDirectory: true)
