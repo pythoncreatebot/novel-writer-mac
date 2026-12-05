@@ -137,7 +137,7 @@ enum Exporter {
         }
         let document = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <w:document xmlns:w="\(w)"><w:body>\(body)<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr></w:body></w:document>
+        <w:document xmlns:w="\(w)" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>\(body)<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr></w:body></w:document>
         """
         let styles = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -152,7 +152,7 @@ enum Exporter {
         """
         let contentTypes = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>
         """
         let rels = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -160,7 +160,7 @@ enum Exporter {
         """
         let docRels = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>
         """
         var zip = ZipWriter()
         zip.add("[Content_Types].xml", Data(contentTypes.utf8))
@@ -168,6 +168,11 @@ enum Exporter {
         zip.add("word/_rels/document.xml.rels", Data(docRels.utf8))
         zip.add("word/document.xml", Data(document.utf8))
         zip.add("word/styles.xml", Data(styles.utf8))
+        // 页脚居中页码
+        zip.add("word/footer1.xml", Data("""
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:ftr xmlns:w="\(w)"><w:p><w:pPr><w:jc w:val="center"/><w:ind w:firstLineChars="0" w:firstLine="0"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>1</w:t></w:r><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>
+        """.utf8))
         let now = ISO8601DateFormatter().string(from: Date())
         zip.add("docProps/core.xml", Data("""
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -192,6 +197,8 @@ enum Exporter {
         p { text-indent: 2em; margin: 0 0 0.6em 0; }
         .cover { text-align: center; margin-top: 35%; font-size: 2em; text-indent: 0; }
         .author { text-align: center; text-indent: 0; margin-top: 2em; }
+        .coverimg { text-align: center; margin: 0; padding: 0; }
+        .coverimg img { max-width: 100%; max-height: 100%; }
         """.utf8))
 
         func page(_ title: String, _ body: String) -> Data {
@@ -205,6 +212,12 @@ enum Exporter {
         }
 
         var manifest = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n"
+        // 封面图：书架里显示书名，而不是一片空白
+        let cover = coverPNG(title: book.title, author: book.author)
+        if let cover {
+            zip.add("OEBPS/cover.png", cover)
+            manifest += "<item id=\"cover-img\" href=\"cover.png\" media-type=\"image/png\" properties=\"cover-image\"/>\n"
+        }
         var spine = ""
         var nav = ""
         var n = 0
@@ -215,6 +228,9 @@ enum Exporter {
             manifest += "<item id=\"p\(n)\" href=\"\(file)\" media-type=\"application/xhtml+xml\"/>\n"
             spine += "<itemref idref=\"p\(n)\"/>\n"
             return file
+        }
+        if cover != nil {
+            _ = addPage(book.title, "<div class=\"coverimg\"><img src=\"cover.png\" alt=\"\(xmlEscape(book.title))\"/></div>")
         }
         _ = addPage(book.title, "<p class=\"cover\">\(xmlEscape(book.title))</p>"
                     + (book.author.isEmpty ? "" : "<p class=\"author\">\(xmlEscape(book.author)) 著</p>"))
@@ -250,6 +266,7 @@ enum Exporter {
         <dc:title>\(xmlEscape(book.title))</dc:title>
         <dc:language>zh-CN</dc:language>
         \(book.author.isEmpty ? "" : "<dc:creator>\(xmlEscape(book.author))</dc:creator>")
+        \(cover == nil ? "" : "<meta name=\"cover\" content=\"cover-img\"/>")
         <meta property="dcterms:modified">\(modified)</meta>
         </metadata>
         <manifest>
@@ -259,6 +276,47 @@ enum Exporter {
         </package>
         """.utf8))
         return zip.finish()
+    }
+
+    /// 1200×1800 的简洁封面：暖纸底、细框、书名、作者、红印章（和应用图标一个风格）
+    static func coverPNG(title: String, author: String) -> Data? {
+        let w = 1200, h = 1800
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let ink = NSColor(srgbRed: 0.23, green: 0.17, blue: 0.12, alpha: 1)
+        NSColor(srgbRed: 0.961, green: 0.933, blue: 0.863, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: w, height: h).fill()
+        let frame = NSBezierPath(rect: NSRect(x: 70, y: 70, width: w - 140, height: h - 140))
+        frame.lineWidth = 3
+        ink.withAlphaComponent(0.55).setStroke()
+        frame.stroke()
+        let inner = NSBezierPath(rect: NSRect(x: 86, y: 86, width: w - 172, height: h - 172))
+        inner.lineWidth = 1
+        inner.stroke()
+
+        let center = NSMutableParagraphStyle()
+        center.alignment = .center
+        center.lineBreakMode = .byWordWrapping
+        let size: CGFloat = title.count > 12 ? 84 : (title.count > 6 ? 108 : 132)
+        let titleFont = NSFontManager.shared.convert(EditorFormat.font(family: "Songti SC", size: size), toHaveTrait: .boldFontMask)
+        let t = NSAttributedString(string: title, attributes: [.font: titleFont, .foregroundColor: ink, .paragraphStyle: center])
+        let box = NSRect(x: 150, y: 0, width: w - 300, height: 900)
+        let used = t.boundingRect(with: box.size, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        t.draw(with: NSRect(x: box.minX, y: CGFloat(h) * 0.58 - used.height / 2, width: box.width, height: used.height + 10),
+               options: [.usesLineFragmentOrigin, .usesFontLeading])
+        if !author.isEmpty {
+            let a = NSAttributedString(string: author + "　著", attributes: [
+                .font: EditorFormat.font(family: "Songti SC", size: 48), .foregroundColor: ink.withAlphaComponent(0.8), .paragraphStyle: center])
+            a.draw(with: NSRect(x: 150, y: 520, width: w - 300, height: 80), options: [.usesLineFragmentOrigin])
+        }
+        NSColor(srgbRed: 0.70, green: 0.18, blue: 0.15, alpha: 1).setFill()
+        NSBezierPath(roundedRect: NSRect(x: w / 2 - 45, y: 300, width: 90, height: 90), xRadius: 10, yRadius: 10).fill()
+        return rep.representation(using: .png, properties: [:])
     }
 
     // MARK: PDF
