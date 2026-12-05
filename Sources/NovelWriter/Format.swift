@@ -111,7 +111,10 @@ struct EditorFormat: Equatable {
 
     var paragraphStyle: NSParagraphStyle {
         let p = NSMutableParagraphStyle()
-        p.lineHeightMultiple = lineHeight
+        // 用行间距而不是行高倍数：多出的空白放在行下方，光标不会被拉得很高
+        let f = font
+        let natural = f.ascender - f.descender + f.leading
+        p.lineSpacing = max(0, natural * (lineHeight - 1))
         p.paragraphSpacing = paragraphSpacing
         p.firstLineHeadIndent = fontSize * indentChars
         p.lineBreakMode = .byWordWrapping

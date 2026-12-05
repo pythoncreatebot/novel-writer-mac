@@ -41,7 +41,7 @@ struct EditorView: NSViewRepresentable {
         tv.smartInsertDeleteEnabled = false
         tv.delegate = context.coordinator
 
-        let scroll = NSScrollView()
+        let scroll = EditorScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
@@ -203,6 +203,19 @@ struct EditorView: NSViewRepresentable {
             guard let tv = textView, tv.typewriterMode else { return }
             tv.centerCaret()
         }
+    }
+}
+
+/// 保证正文视图宽度始终等于可见宽度，否则长段落会伸出右边被裁掉
+final class EditorScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        guard let tv = documentView as? NovelTextView else { return }
+        let w = contentSize.width
+        if abs(tv.frame.width - w) > 0.5 {
+            tv.setFrameSize(NSSize(width: w, height: max(tv.frame.height, contentSize.height)))
+        }
+        tv.updateInsets()
     }
 }
 
