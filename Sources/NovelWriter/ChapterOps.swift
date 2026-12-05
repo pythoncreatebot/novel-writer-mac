@@ -84,3 +84,50 @@ extension AppModel {
         if store.splitChapter(id, at: loc) == nil { NSSound.beep() }
     }
 }
+
+// MARK: - 章节重新编号
+
+extension BookStore {
+    struct RenumberChange: Identifiable {
+        var id: UUID
+        var old: String
+        var new: String
+    }
+
+    private static let numberedTitle = try! NSRegularExpression(
+        pattern: "^第([0-9０-９零〇一二两三四五六七八九十百千万]+)章(.*)$")
+
+    /// 把“第X章”按全书顺序重新编号（跨卷连续）；保留章名后半部分，阿拉伯/中文数字沿用原来的写法。
+    /// 不以“第X章”开头的（楔子、番外等）不参与编号。
+    func renumberPreview() -> [RenumberChange] {
+        var n = 0
+        var changes: [RenumberChange] = []
+        for ch in allChapters {
+            let ns = ch.title as NSString
+            guard let m = Self.numberedTitle.firstMatch(in: ch.title, range: NSRange(location: 0, length: ns.length)) else { continue }
+            n += 1
+            let num = ns.substring(with: m.range(at: 1))
+            let rest = ns.substring(with: m.range(at: 2))
+            let arabic = num.allSatisfy { $0.isASCII && $0.isNumber }
+            let fullWidth = num.unicodeScalars.allSatisfy { (0xFF10...0xFF19).contains($0.value) }
+            let newNum: String
+            if arabic { newNum = String(n) }
+            else if fullWidth { newNum = String(String(n).unicodeScalars.map { Character(UnicodeScalar($0.value + 0xFEE0)!) }) }
+            else { newNum = ChineseNumber.from(n) }
+            let title = "第" + newNum + "章" + rest
+            if title != ch.title { changes.append(RenumberChange(id: ch.id, old: ch.title, new: title)) }
+        }
+        return changes
+    }
+
+    func applyRenumber(_ changes: [RenumberChange]) {
+        for c in changes {
+            for vi in manifest.volumes.indices {
+                if let ci = manifest.volumes[vi].chapters.firstIndex(where: { $0.id == c.id }) {
+                    manifest.volumes[vi].chapters[ci].title = c.new
+                }
+            }
+        }
+        saveManifest()
+    }
+}
