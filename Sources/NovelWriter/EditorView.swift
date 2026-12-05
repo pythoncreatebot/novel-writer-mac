@@ -148,7 +148,8 @@ struct EditorView: NSViewRepresentable {
 
             let sel = store.pendingSelection
             store.pendingSelection = nil
-            DispatchQueue.main.async { [weak tv, weak self] in
+            // 等 SwiftUI 这一轮更新完再定位光标（测试里可以直接调用 finishLoad 同步执行）
+            pendingFinish = { [weak tv, weak self] in
                 guard let self else { return }
                 guard let tv else { return }
                 // 新建章节时焦点留给左侧的重命名框
@@ -163,6 +164,15 @@ struct EditorView: NSViewRepresentable {
                     tv.scroll(.zero)
                 }
             }
+            DispatchQueue.main.async { [weak self] in self?.finishLoad() }
+        }
+
+        private var pendingFinish: (() -> Void)?
+
+        func finishLoad() {
+            let f = pendingFinish
+            pendingFinish = nil
+            f?()
         }
 
         // MARK: 保存
