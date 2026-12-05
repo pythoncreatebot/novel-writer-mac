@@ -67,6 +67,11 @@ jobs:
             pkill -x NovelWriter || true
             sleep 2
           done
+          # “打开方式”：把 TXT 交给应用，应弹出导入预览
+          open -a "$APP" "$PWD/out/export-webTxt.txt" --args -currentBookPath "$PWD/out/demo-book"
+          sleep 10
+          screencapture -x "out/screenshot-open-with.png" || true
+          pkill -x NovelWriter || true
       - name: Summary
         if: always()
         run: cat out/io-check.md >> "$GITHUB_STEP_SUMMARY" || true
