@@ -132,6 +132,37 @@ final class BookStore: ObservableObject {
         if let id = selectedChapterID { UserDefaults.standard.set(id.uuidString, forKey: lastChapterKey) }
     }
 
+    // MARK: 每章的阅读位置（切回来、重开应用时回到上次的光标和滚动位置）
+
+    struct ChapterPosition: Equatable {
+        var selection: NSRange
+        /// 窗口顶端第一个字的位置
+        var topChar: Int
+    }
+
+    private var positionsKey: String { "positions:" + folder.path }
+    private lazy var positions: [UUID: ChapterPosition] = {
+        let raw = UserDefaults.standard.dictionary(forKey: positionsKey) as? [String: [Int]] ?? [:]
+        var out: [UUID: ChapterPosition] = [:]
+        for (k, v) in raw where v.count == 3 {
+            if let id = UUID(uuidString: k) { out[id] = ChapterPosition(selection: NSRange(location: v[0], length: v[1]), topChar: v[2]) }
+        }
+        return out
+    }()
+
+    func position(_ id: UUID) -> ChapterPosition? { positions[id] }
+
+    func setPosition(_ pos: ChapterPosition, for id: UUID) {
+        guard positions[id] != pos else { return }
+        positions[id] = pos
+        let valid = Set(allChapters.map(\.id))
+        var raw: [String: [Int]] = [:]
+        for (k, v) in positions where valid.contains(k) {
+            raw[k.uuidString] = [v.selection.location, v.selection.length, v.topChar]
+        }
+        UserDefaults.standard.set(raw, forKey: positionsKey)
+    }
+
     // MARK: 历史版本
 
     struct Snapshot: Identifiable, Hashable {

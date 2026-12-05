@@ -103,8 +103,8 @@ struct EditorView: NSViewRepresentable {
                                                    name: NSApplication.didResignActiveNotification, object: nil)
         }
 
-        @objc private func appWillTerminate() { flush(snapshot: true); store.drainIO() }
-        @objc private func appResigned() { flush() }
+        @objc private func appWillTerminate() { rememberPosition(); flush(snapshot: true); store.drainIO() }
+        @objc private func appResigned() { rememberPosition(); flush() }
 
         func apply(format: EditorFormat, typewriter: Bool) {
             guard let tv = textView else { return }
@@ -133,6 +133,7 @@ struct EditorView: NSViewRepresentable {
 
         func load(_ id: UUID?) {
             guard let tv = textView else { return }
+            rememberPosition()
             loadedID = id
             dirty = false
             countTask?.cancel()
@@ -159,6 +160,9 @@ struct EditorView: NSViewRepresentable {
                     tv.setSelectedRange(sel)
                     tv.scrollRangeToVisible(sel)
                     tv.showFindIndicator(for: sel)
+                } else if let id, let pos = self.store.position(id), NSMaxRange(pos.selection) <= len, pos.topChar <= len {
+                    tv.setSelectedRange(pos.selection)
+                    tv.scroll(toTopChar: pos.topChar)
                 } else {
                     tv.setSelectedRange(NSRange(location: 0, length: 0))
                     tv.scroll(.zero)
@@ -173,6 +177,14 @@ struct EditorView: NSViewRepresentable {
             let f = pendingFinish
             pendingFinish = nil
             f?()
+        }
+
+        /// 记下当前章节的光标和滚动位置
+        func rememberPosition() {
+            guard let id = loadedID, let tv = textView, let len = tv.textStorage?.length else { return }
+            var sel = tv.selectedRange()
+            if NSMaxRange(sel) > len { sel = NSRange(location: len, length: 0) }
+            store.setPosition(.init(selection: sel, topChar: min(tv.topVisibleChar(), len)), for: id)
         }
 
         // MARK: 保存
@@ -331,6 +343,30 @@ final class NovelTextView: NSTextView {
             clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY))
             scroll.reflectScrolledClipView(clip)
         }
+    }
+
+    /// 窗口顶端第一个字的位置
+    func topVisibleChar() -> Int {
+        guard let lm = layoutManager, let tc = textContainer, (textStorage?.length ?? 0) > 0 else { return 0 }
+        let origin = textContainerOrigin
+        let p = NSPoint(x: 1, y: max(0, visibleRect.minY - origin.y))
+        let glyph = lm.glyphIndex(for: p, in: tc)
+        return lm.characterIndexForGlyph(at: glyph)
+    }
+
+    /// 把第 charIndex 个字所在的行滚到窗口顶端
+    func scroll(toTopChar charIndex: Int) {
+        guard let lm = layoutManager, let sv = enclosingScrollView else { return }
+        let len = textStorage?.length ?? 0
+        guard charIndex > 0, len > 0 else { scroll(NSPoint.zero); return }
+        let c = min(charIndex, len - 1)
+        // 把这个字之前的正文都排好，位置才准（只排到这里，后面的照样按需排）
+        lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: c + 1))
+        let rect = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: c), effectiveRange: nil)
+        let clip = sv.contentView
+        let maxY = max(0, frame.height - clip.bounds.height)
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(maxY, max(0, rect.minY + textContainerOrigin.y))))
+        sv.reflectScrolledClipView(clip)
     }
 
     // 粘贴时只取纯文本，并按当前排版显示
