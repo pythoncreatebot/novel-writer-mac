@@ -142,7 +142,7 @@ enum IOCheck {
             ]),
         ], includeVolumeTitles: true, author: "某 & 人")
         let wantTitles = [["第一章 风起", "第二章 云涌"], ["第三章 落幕"]]
-        for f in ExportFormat.allCases {
+        for f in ExportFormat.allCases where f != .chapterFiles {
             let url = outputDir.appendingPathComponent("export-\(f.rawValue).\(f.ext)")
             try? fm.removeItem(at: url)
             do {
@@ -152,6 +152,22 @@ enum IOCheck {
             } catch {
                 check(false, "导出 \(f.label)", "\(error)")
             }
+        }
+
+        // 每章一个 TXT
+        let chapterDir = outputDir.appendingPathComponent("export-chapters", isDirectory: true)
+        try? fm.removeItem(at: chapterDir)
+        do {
+            let dir = try Exporter.chapterFiles(book, to: chapterDir)
+            let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+            check(names == ["001 第一章 风起.txt", "002 第二章 云涌.txt", "003 第三章 落幕.txt"], "每章一个 TXT：文件名带序号", "\(names)")
+            let again = try Exporter.chapterFiles(book, to: chapterDir)
+            check(again.lastPathComponent == "export-chapters 2", "文件夹已存在时不覆盖，另起名字", again.lastPathComponent)
+            let back = try Importer.load(dir)
+            check(back.volumes.flatMap(\.chapters).map(\.title) == wantTitles.flatMap { $0 }, "每章一个 TXT 再导入章节一致",
+                  "\(back.volumes.flatMap(\.chapters).map(\.title))")
+        } catch {
+            check(false, "每章一个 TXT", "\(error)")
         }
 
         // TXT / 网文 TXT 再导入
