@@ -244,6 +244,45 @@ enum IOCheck {
             try? BookStore.createBook(demoBook, in: demo)
         }
 
+        let parsed = ["十二": 12, "一百零五": 105, "两千零一": 2001, "十": 10, "三万五千": 35000, "九十九": 99].allSatisfy { ChineseNumber.parse($0.key) == $0.value }
+        let roundTrip = (1...3000).allSatisfy { ChineseNumber.parse(ChineseNumber.from($0)) == $0 }
+        check(parsed && roundTrip, "中文数字解析（1～3000 往返一致）")
+
+        // 章节操作：重新编号、拆分、合并
+        log.append("")
+        log.append("## 章节操作")
+        let opsFolder = outputDir.appendingPathComponent("ops-book", isDirectory: true)
+        try? fm.removeItem(at: opsFolder)
+        let opsBook = ImportedBook(title: "操作", volumes: [
+            .init(title: "第一卷", chapters: [.init(title: "第一章 甲", text: "一"), .init(title: "楔子", text: "楔")]),
+            .init(title: "第二卷", chapters: [.init(title: "第五章 乙", text: "二"), .init(title: "第9章", text: "三\n第十章 丁\n四")]),
+        ])
+        if (try? BookStore.createBook(opsBook, in: opsFolder)) != nil {
+            let store = BookStore(folder: opsFolder, defaultTitle: "操作")
+            let changes = store.renumberPreview()
+            check(changes.map(\.new) == ["第二章 乙", "第3章"], "重新编号：跨卷连续、跳过楔子、沿用数字写法", "\(changes.map(\.new))")
+            store.applyRenumber(changes)
+            let last = store.allChapters[3].id
+            let splitAt = (store.readChapter(last) as NSString).range(of: "第十章").location
+            let newID = store.splitChapter(last, at: splitAt)
+            check(newID.flatMap { store.chapter($0)?.title } == "第十章 丁" && store.readChapter(newID!) == "四"
+                  && store.readChapter(last) == "三", "在光标处拆分：用下一行章名当新章标题",
+                  "\(store.allChapters.map(\.title))")
+            let total = store.stats.total
+            store.mergeWithNext(last)
+            check(store.allChapters.count == 4 && store.readChapter(last) == "三\n第十章 丁\n四" && store.trash.count == 1,
+                  "与下一章合并：标题留在正文、下一章进回收站", "\(store.allChapters.map(\.title)) \(store.readChapter(last))")
+            check(store.stats.total == total + WordCounter.count("第十章 丁"), "合并后全书字数正确", "\(store.stats.total) vs \(total)")
+            store.selectedChapterID = last
+            let added = store.addChapter()
+            check(store.chapter(added)?.title == "第4章", "新章节接着上一章编号（第3章 → 第4章）", store.chapter(added)?.title ?? "")
+            store.selectedChapterID = store.allChapters[0].id
+            let added2 = store.addChapter()
+            check(store.chapter(added2)?.title == "第二章", "在第一章后新建：第二章", store.chapter(added2)?.title ?? "")
+        } else {
+            check(false, "建章节操作测试书")
+        }
+
         // 排版整理
         log.append("")
         log.append("## 排版整理")

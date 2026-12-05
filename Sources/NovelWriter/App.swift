@@ -58,7 +58,11 @@ final class AppModel: ObservableObject {
     @Published var showNewBook = false
     @Published var showRenameBook = false
     @Published var showImport = false
+<<<<<<< HEAD
     @Published var showCleanup = false
+=======
+    @Published var showRenumber = false
+>>>>>>> origin/main
     /// 拖到窗口上的书稿文件，导入面板打开时读取
     var pendingImportURL: URL?
     @Published var focusMode = false
@@ -268,6 +272,7 @@ struct AppCommands: Commands {
             Button("在光标处拆分本章") { app.splitCurrentChapterAtCaret() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
             Button("与下一章合并") { if let id = app.store.selectedChapterID { app.store.mergeWithNext(id) } }
+            Button("重新编号章节…") { app.showRenumber = true }
             Button("本章历史版本…") { app.showHistory = true }
                 .keyboardShortcut("y", modifiers: [.command, .option])
             Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb() }

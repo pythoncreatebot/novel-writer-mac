@@ -104,8 +104,17 @@ private struct ChapterRow: View {
         if store.renamingID == chapter.id {
             RenameField(initial: chapter.title) { store.rename(chapter.id, to: $0); store.renamingID = nil }
         } else {
-            Text(chapter.title)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Text(chapter.title)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                // 每章字数（网文章节常卡 2000～4000 字）；正在写的这章看底部状态栏的实时字数
+                if let n = store.stats.counts[chapter.id], n > 0 {
+                    Text(n >= 10000 ? String(format: "%.1f万", Double(n) / 10000) : "\(n)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
         }
     }
 }
