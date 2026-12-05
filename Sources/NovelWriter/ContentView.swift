@@ -66,6 +66,7 @@ struct ContentView: View {
             withAnimation(.easeInOut(duration: 0.2)) { columns = focus ? .detailOnly : .all }
         }
         .sheet(isPresented: $app.showSearch) { SearchSheet(store: store) }
+        .sheet(isPresented: $app.showCleanup) { CleanupSheet(store: store) }
         .sheet(isPresented: $app.showTrash) { TrashSheet(store: store) }
         .sheet(isPresented: $app.showExport) { ExportSheet(app: app, store: store) }
         .sheet(isPresented: $app.showImport) { ImportSheet(app: app) }

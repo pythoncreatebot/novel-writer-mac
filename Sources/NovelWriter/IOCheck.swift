@@ -244,6 +244,15 @@ enum IOCheck {
             try? BookStore.createBook(demoBook, in: demo)
         }
 
+        // 排版整理
+        log.append("")
+        log.append("## 排版整理")
+        let messy = "　　他说,\"走吧...\"  \n\n   她点头.天色已晚--真的 晚了!\nVersion 1.5, OK...\n"
+        let cleaned = TextCleanup.clean(messy, CleanupOptions())
+        let want = "他说，“走吧……”\n她点头。天色已晚——真的晚了！\nVersion 1.5, OK……"
+        check(cleaned == want, "标点全角、引号、省略号破折号、空格空行", cleaned.debugDescription)
+        check(TextCleanup.clean(want, CleanupOptions()) == want, "整理结果再整理不变")
+
         // 6. 外观
         log.append("")
         log.append("## 深色模式")
