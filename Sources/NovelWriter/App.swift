@@ -49,7 +49,10 @@ final class AppModel: ObservableObject {
     private var backupLoop: Task<Void, Never>?
 
     static var libraryRoot: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        if let custom = ProcessInfo.processInfo.environment["NOVELWRITER_LIBRARY"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("小说写作", isDirectory: true)
     }
 
@@ -72,7 +75,14 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(folder.path, forKey: Self.currentBookKey)
         books = Self.listBooks()
         Self.shared = self
-        startBackupLoop()
+        if SelfTest.isActive {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await SelfTest.run(app: self)
+            }
+        } else {
+            startBackupLoop()
+        }
     }
 
     static func listBooks() -> [URL] {
