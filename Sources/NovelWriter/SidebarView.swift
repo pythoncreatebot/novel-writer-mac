@@ -157,6 +157,9 @@ private struct ChapterRow: View, Equatable {
             .contentShape(Rectangle())
             .onDrag { NSItemProvider(object: ("chapter:" + chapter.id.uuidString) as NSString) }
             .contextMenu { menu }
+            // 读屏时整行读作“第一章 雨夜，3200 字”，而不是分开的两段
+            .accessibilityElement(children: isRenaming ? .contain : .combine)
+            .accessibilityLabel(isRenaming ? Text("重命名章节") : Text(count > 0 ? "\(chapter.title)，\(count) 字" : chapter.title))
     }
 
     @ViewBuilder
