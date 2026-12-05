@@ -15,9 +15,12 @@ final class EditorBehaviorTests: XCTestCase {
 
         // 在第一章中间写东西：光标放在 3000 字处，窗口滚到 2500 字附近
         tv.scroll(toTopChar: 2500)
+        let d1 = (tv.topVisibleChar(), h.scroll.contentView.bounds.minY)
         tv.setSelectedRange(NSRange(location: 3000, length: 0))
+        let d2 = (tv.topVisibleChar(), h.scroll.contentView.bounds.minY)
         h.render()
         let top = tv.topVisibleChar()
+        Perf.report("诊断·回原位", "滚到2500后 \(d1)；选中后 \(d2)；绘制后 \(top) \(h.scroll.contentView.bounds.minY)")
         XCTAssertGreaterThan(top, 2000)
 
         h.load(made.chapterIDs[1])

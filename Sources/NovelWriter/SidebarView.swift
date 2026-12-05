@@ -8,6 +8,8 @@ struct SidebarView: View {
     @State private var dropTargetVolume: UUID?
     /// 按章名筛选（章节多时快速跳转）
     @State private var filter = ""
+    /// 当前在列表可视区里的章节行（只记录，不触发重画）
+    @State private var visibleRows = VisibleRows()
 
     private var filteredChapters: [(ChapterMeta, String)] {
         let q = filter.trimmingCharacters(in: .whitespaces)
@@ -32,6 +34,7 @@ struct SidebarView: View {
                 .overlay { if filteredChapters.isEmpty { Text("没有匹配的章节").foregroundStyle(.secondary) } }
             } else {
             let targets = store.manifest.volumes.map { VolumeRef(id: $0.id, title: $0.title) }
+            ScrollViewReader { proxy in
             List(selection: $store.selectedChapterID) {
                 ForEach(store.manifest.volumes) { volume in
                     Section {
@@ -46,6 +49,9 @@ struct SidebarView: View {
                                        moveTargets: targets)
                                 .equatable()
                                 .tag(ch.id)
+                                .id(ch.id)
+                                .onAppear { visibleRows.ids.insert(ch.id) }
+                                .onDisappear { visibleRows.ids.remove(ch.id) }
                         }
                         .onInsert(of: [UTType.plainText]) { index, providers in
                             acceptDrop(providers, volume: volume.id, index: index)
@@ -61,6 +67,12 @@ struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
+            // 用快捷键、搜索结果、伏笔线切章时，选中的章不在可视区就滚过去（看得见就不动）
+            .onChange(of: store.selectedChapterID) { id in
+                guard let id, !visibleRows.ids.contains(id) else { return }
+                proxy.scrollTo(id, anchor: .center)
+            }
+            }
             }
 
             Divider()
@@ -108,6 +120,10 @@ struct SidebarView: View {
         Divider()
         Button("删除整卷…", role: .destructive) { confirmDeleteVolume = v }
     }
+}
+
+final class VisibleRows {
+    var ids = Set<UUID>()
 }
 
 struct VolumeRef: Hashable {
