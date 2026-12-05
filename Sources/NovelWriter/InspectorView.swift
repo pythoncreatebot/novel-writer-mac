@@ -66,8 +66,8 @@ private struct CodexPanel: View {
                 .textFieldStyle(.roundedBorder)
                 .padding(10)
 
-            if let id = selected, let idx = notes.data.codex.firstIndex(where: { $0.id == id }) {
-                CodexEditor(store: store, notes: notes, entry: $notes.data.codex[idx]) { selected = nil }
+            if let id = selected, notes.data.codex.contains(where: { $0.id == id }) {
+                CodexEditor(store: store, notes: notes, entry: entryBinding(id)) { selected = nil }
             } else if filtered.isEmpty {
                 Spacer()
                 Text(query.isEmpty ? "还没有\(kind.label)，点右上角 + 新增" : "没有匹配的条目")
@@ -99,6 +99,15 @@ private struct CodexPanel: View {
                 .listStyle(.plain)
             }
         }
+    }
+
+    private func entryBinding(_ id: UUID) -> Binding<CodexEntry> {
+        let fallback = CodexEntry(kind: kind, name: "")
+        return Binding(
+            get: { notes.data.codex.first { $0.id == id } ?? fallback },
+            set: { v in
+                if let i = notes.data.codex.firstIndex(where: { $0.id == id }) { notes.data.codex[i] = v }
+            })
     }
 
     private func add() {

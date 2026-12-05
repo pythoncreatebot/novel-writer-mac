@@ -61,7 +61,9 @@ struct SidebarView: View {
     private func acceptDrop(_ providers: [NSItemProvider], volume: UUID, index: Int) {
         for p in providers {
             _ = p.loadObject(ofClass: NSString.self) { obj, _ in
-                guard let s = obj as? String, s.hasPrefix("chapter:"),
+                guard let ns = obj as? NSString else { return }
+                let s = ns as String
+                guard s.hasPrefix("chapter:"),
                       let id = UUID(uuidString: String(s.dropFirst(8))) else { return }
                 Task { @MainActor in store.insertChapter(id, intoVolume: volume, at: index) }
             }

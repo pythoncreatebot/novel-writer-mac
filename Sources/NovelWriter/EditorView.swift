@@ -135,9 +135,11 @@ struct EditorView: NSViewRepresentable {
 
             let sel = store.pendingSelection
             store.pendingSelection = nil
-            DispatchQueue.main.async { [weak tv] in
+            DispatchQueue.main.async { [weak tv, weak self] in
+                guard let self else { return }
                 guard let tv else { return }
-                tv.window?.makeFirstResponder(tv)
+                // 新建章节时焦点留给左侧的重命名框
+                if self.store.renamingID == nil { tv.window?.makeFirstResponder(tv) }
                 let len = (tv.string as NSString).length
                 if let sel, sel.location + sel.length <= len {
                     tv.setSelectedRange(sel)
