@@ -60,13 +60,23 @@ final class BookStore: ObservableObject {
             trash = t
         }
         saveManifest()
-        // 确保每章都有文件、有字数缓存
+        // 确保每章都有文件、有字数缓存；没缓存的章节多核并行数字（第一次打开大书时）
+        var missing: [UUID] = []
         for ch in allChapters {
             let url = chapterURL(ch.id)
             if !fm.fileExists(atPath: url.path) { try? Data().write(to: url) }
-            if stats.counts[ch.id] == nil {
-                stats.setCount(ch.id, WordCounter.count(readChapter(ch.id)), countTowardToday: false)
+            if stats.counts[ch.id] == nil { missing.append(ch.id) }
+        }
+        if !missing.isEmpty {
+            let urls = missing.map { chapterURL($0) }
+            let results = UnsafeMutableBufferPointer<Int>.allocate(capacity: urls.count)
+            results.initialize(repeating: 0)
+            DispatchQueue.concurrentPerform(iterations: urls.count) { i in
+                if let d = try? Data(contentsOf: urls[i]) { results[i] = WordCounter.count(String(decoding: d, as: UTF8.self)) }
             }
+            for (i, id) in missing.enumerated() { stats.setCount(id, results[i], countTowardToday: false) }
+            results.deallocate()
+            stats.persist()
         }
         stats.recalcTotal(validIDs: Set(allChapters.map(\.id)))
         selectedChapterID = UserDefaults.standard.string(forKey: lastChapterKey).flatMap(UUID.init(uuidString:))
