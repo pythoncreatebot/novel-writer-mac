@@ -316,8 +316,8 @@ enum SelfTest {
         guard let data = try? Data(contentsOf: url), let rep = NSPDFImageRep(data: data) else {
             check("PDF 可读", false); return
         }
-        check("PDF 可读", rep.pageCount >= 1, "\(rep.pageCount) 页")
-        rep.currentPage = 0
+        check("PDF 可读、按章分页", rep.pageCount >= 4, "\(rep.pageCount) 页")
+        rep.currentPage = min(1, rep.pageCount - 1)
         let size = NSSize(width: rep.bounds.width * 1.5, height: rep.bounds.height * 1.5)
         guard let bmp = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

@@ -281,10 +281,19 @@ enum Exporter {
         func add(_ s: String, font: NSFont, style: NSParagraphStyle) {
             out.append(NSAttributedString(string: s + "\n", attributes: [.font: font, .paragraphStyle: style, .foregroundColor: NSColor.black]))
         }
+        // 每卷、每章另起一页（章节紧跟卷名时不再分页）
+        var breakChars: [Int] = []
         add(book.title, font: NSFontManager.shared.convert(titleFont, toSize: 26), style: center)
         for part in book.parts {
-            if book.includeVolumeTitles { add(part.title, font: NSFontManager.shared.convert(titleFont, toSize: 20), style: center) }
+            var justBroke = false
+            if book.includeVolumeTitles {
+                breakChars.append(out.length)
+                justBroke = true
+                add(part.title, font: NSFontManager.shared.convert(titleFont, toSize: 20), style: center)
+            }
             for ch in part.chapters {
+                if !justBroke { breakChars.append(out.length) }
+                justBroke = false
                 add(ch.title, font: titleFont, style: center)
                 for p in ch.paragraphs { add(p, font: bodyFont, style: body) }
             }
@@ -322,6 +331,11 @@ enum Exporter {
         if let lm = tv.layoutManager, let tc = tv.textContainer {
             lm.ensureLayout(for: tc)
             tv.setFrameSize(NSSize(width: width, height: lm.usedRect(for: tc).height + 20))
+            tv.breakYs = breakChars.compactMap { c -> CGFloat? in
+                guard c < out.length else { return nil }
+                let g = lm.glyphIndexForCharacter(at: c)
+                return lm.lineFragmentRect(forGlyphAt: g, effectiveRange: nil).minY
+            }
         }
         let op = NSPrintOperation(view: tv, printInfo: info)
         op.showsPrintPanel = false
@@ -333,6 +347,16 @@ enum Exporter {
 /// 打印到 PDF 时在页脚画书名和页码
 final class PDFPageTextView: NSTextView {
     var footer = ""
+    /// 需要另起一页的位置（卷名、章名所在行的顶部）
+    var breakYs: [CGFloat] = []
+
+    override func adjustPageHeightNew(_ newBottom: UnsafeMutablePointer<CGFloat>, top oldTop: CGFloat,
+                                      bottom oldBottom: CGFloat, limit bottomLimit: CGFloat) {
+        super.adjustPageHeightNew(newBottom, top: oldTop, bottom: oldBottom, limit: bottomLimit)
+        if let y = breakYs.first(where: { $0 > oldTop + 1 && $0 < newBottom.pointee }) {
+            newBottom.pointee = y
+        }
+    }
 
     override func drawPageBorder(with borderSize: NSSize) {
         super.drawPageBorder(with: borderSize)
