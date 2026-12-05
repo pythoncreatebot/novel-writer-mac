@@ -6,6 +6,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: io-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   io-check:
     runs-on: macos-15
@@ -63,6 +70,20 @@ jobs:
       - name: Summary
         if: always()
         run: cat out/io-check.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Push results to a branch
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: io-check/${{ github.head_ref || github.ref_name }}
+        run: |
+          mkdir -p /tmp/res && cp out/*.md out/*.png out/epubcheck.txt out/export-* /tmp/res/ 2>/dev/null || true
+          cd /tmp/res
+          git init -q
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git checkout -q -b tmp
+          git add -A
+          git commit -qm "导入导出自检 run ${{ github.run_number }} (${{ github.sha }})"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${BRANCH}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
