@@ -319,7 +319,8 @@ final class NovelTextView: NSTextView {
     func centerCaret() {
         guard typewriterMode, let lm = layoutManager, let tc = textContainer,
               let scroll = enclosingScrollView else { return }
-        let len = (string as NSString).length
+        // 不经过 string：长章每次按键都桥接一遍正文没必要
+        let len = textStorage?.length ?? 0
         let loc = min(selectedRange().location, len)
         var rect: NSRect
         if len == 0 || (loc == len && lm.extraLineFragmentTextContainer != nil) {

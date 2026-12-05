@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import NovelWriter
 
@@ -29,10 +30,16 @@ final class LongChapterTests: XCTestCase {
         tv.scrollRangeToVisible(tv.selectedRange())
         h.render()
         let original = tv.textStorage!.length
+        // 每个字单独成一步撤销（键盘输入时系统按事件分组，这里手动分组模拟）
+        let um = tv.undoManager!
+        um.groupsByEvent = false
         for c in "他推开门走了出去，外面的雨已经停了。" {
+            um.beginUndoGrouping()
             tv.insertText(String(c), replacementRange: tv.selectedRange())
             tv.breakUndoCoalescing()
+            um.endUndoGrouping()
         }
+        defer { um.groupsByEvent = true }
         h.render()
         var undo: [Double] = []
         while tv.undoManager?.canUndo == true {
@@ -128,5 +135,29 @@ final class LongChapterTests: XCTestCase {
         }
         let after = residentMB()
         Perf.report("内存·打开并滚完 15 万字章", String(format: "%.0f MB → %.0f MB（+%.0f MB）", before, after, after - before))
+    }
+
+    /// 冷启动：建 AppModel、打开 60 万字的书、把主窗口画出来
+    func testStartupWithBigBook() throws {
+        UserDefaults.standard.set(book.folder.path, forKey: "currentBookPath")
+        var app: AppModel?
+        let model = Perf.ms { app = AppModel() }
+        var window: NSWindow?
+        let ui = Perf.ms {
+            let host = NSHostingView(rootView: RootView(app: app!).frame(width: 1360, height: 860))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
+                             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.contentView = host
+            w.orderFrontRegardless()
+            RunLoop.main.run(until: Date())
+            host.layoutSubtreeIfNeeded()
+            w.displayIfNeeded()
+            window = w
+        }
+        window?.close()
+        Perf.report("启动·读书稿（AppModel）", ms: model)
+        Perf.report("启动·主窗口第一次画出来", ms: ui)
+        XCTAssertLessThan(model + ui, 3000)
     }
 }
