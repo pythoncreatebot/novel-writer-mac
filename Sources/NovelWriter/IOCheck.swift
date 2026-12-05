@@ -233,6 +233,16 @@ enum IOCheck {
             let text = pdf.string ?? ""
             check(pdf.pageCount >= 2, "PDF 有 \(pdf.pageCount) 页")
             check(text.contains("第三章 落幕") && text.contains("江湖路远"), "PDF 能提取到中文正文")
+            let title = pdf.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
+            check(title == book.title, "PDF 文档信息带书名", title ?? "nil")
+            let root = pdf.outlineRoot
+            let vols = (0..<(root?.numberOfChildren ?? 0)).compactMap { root?.child(at: $0) }
+            check(vols.compactMap(\.label) == ["第一卷 少年", "第二卷 江湖"], "PDF 书签按卷分组", "\(vols.compactMap(\.label))")
+            let chapterMarks = vols.flatMap { v in (0..<v.numberOfChildren).compactMap { v.child(at: $0)?.label } }
+            check(chapterMarks == wantTitles.flatMap { $0 }, "PDF 书签包含每一章", "\(chapterMarks)")
+            let pageIdx = vols.flatMap { v in (0..<v.numberOfChildren).compactMap { v.child(at: $0)?.destination?.page }.map { pdf.index(for: $0) } }
+            check(pageIdx == pageIdx.sorted() && Set(pageIdx).count == pageIdx.count && (pageIdx.first ?? 0) >= 1,
+                  "PDF 书签页码递增、每章另起一页", "\(pageIdx)")
         } else {
             check(false, "PDF 能打开")
         }
