@@ -153,7 +153,7 @@ enum IOCheck {
         // DOCX：结构和再导入
         let docxURL = outputDir.appendingPathComponent("export-docx.docx")
         if let data = try? Data(contentsOf: docxURL), let zip = try? ZipReader(data) {
-            for part in ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "docProps/core.xml"] {
+            for part in ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/footer1.xml", "docProps/core.xml"] {
                 let xml = (try? zip.read(part)).flatMap { $0 }
                 check(xml.map(isWellFormedXML) == true, "DOCX \(part) 是合法 XML")
             }
@@ -175,6 +175,9 @@ enum IOCheck {
             for name in zip.entries.keys where name.hasSuffix(".xhtml") || name.hasSuffix(".opf") || name.hasSuffix(".xml") {
                 if (try? zip.read(name)).flatMap({ $0 }).map(isWellFormedXML) != true { allXML = false; log.append("  - 不合法：\(name)") }
             }
+            let png = (try? zip.read("OEBPS/cover.png")).flatMap { $0 }
+            check(png.flatMap { NSImage(data: $0) }.map { $0.size.width > 0 } == true, "EPUB 带封面图")
+            try? png?.write(to: outputDir.appendingPathComponent("export-epub-cover.png"))
             check(allXML, "EPUB 所有 XHTML/OPF 都是合法 XML（\(zip.entries.count) 个文件）")
         } else {
             check(false, "EPUB 能按 zip 读取")
@@ -281,6 +284,23 @@ enum IOCheck {
             check(store.chapter(added2)?.title == "第二章", "在第一章后新建：第二章", store.chapter(added2)?.title ?? "")
         } else {
             check(false, "建章节操作测试书")
+        }
+
+        // 书稿体检
+        let checkFolder = outputDir.appendingPathComponent("check-book", isDirectory: true)
+        try? fm.removeItem(at: checkFolder)
+        let checkBook = ImportedBook(title: "体检", volumes: [.init(title: "第一卷", chapters: [
+            .init(title: "第一章 起", text: String(repeating: "正文", count: 600)),
+            .init(title: "第二章 空", text: ""),
+            .init(title: "第四章 短", text: "这里TODO待补,还没写"),
+            .init(title: "第四章 短", text: String(repeating: "正文", count: 600)),
+        ])])
+        if (try? BookStore.createBook(checkBook, in: checkFolder)) != nil {
+            let issues = BookCheck.run(BookStore(folder: checkFolder, defaultTitle: "体检"), minWords: 1000)
+            let kinds = Set(issues.map(\.kind))
+            check(kinds == Set(BookIssue.Kind.allCases), "书稿体检找出空章、短章、重名、跳号、待办、半角标点",
+                  issues.map { "\($0.kind.rawValue):\($0.chapterTitle)" }.joined(separator: "，"))
+            check(issues.filter { $0.chapterTitle == "第一章 起" }.isEmpty, "正常章节不误报")
         }
 
         // 排版整理
