@@ -16,6 +16,20 @@ final class EditorBehaviorTests: XCTestCase {
         // 在第一章中间写东西：光标放在 3000 字处，窗口滚到 2500 字附近
         tv.scroll(toTopChar: 2500)
         let d1 = (tv.topVisibleChar(), h.scroll.contentView.bounds.minY)
+        do {
+            let lm = tv.layoutManager!, tc = tv.textContainer!
+            var pairs: [String] = []
+            for c in [500, 1500, 2500, 3500] {
+                let g = lm.glyphIndexForCharacter(at: c)
+                let r = lm.lineFragmentRect(forGlyphAt: g, effectiveRange: nil)
+                let back = lm.characterIndexForGlyph(at: lm.glyphIndex(for: NSPoint(x: r.midX, y: r.midY), in: tc))
+                pairs.append("\(c)→y\(Int(r.minY))→\(back)")
+            }
+            let vr = tv.visibleRect
+            var shifted = vr; shifted.origin.y -= tv.textContainerOrigin.y
+            let gr = lm.glyphRange(forBoundingRect: shifted, in: tc)
+            Perf.report("诊断·坐标", pairs.joined(separator: " ") + " origin=\(tv.textContainerOrigin) vr=\(vr) clip=\(h.scroll.contentView.bounds) rangeTop=\(lm.characterIndexForGlyph(at: gr.location)) inset=\(tv.textContainerInset)")
+        }
         tv.setSelectedRange(NSRange(location: 3000, length: 0))
         let d2 = (tv.topVisibleChar(), h.scroll.contentView.bounds.minY)
         h.render()
