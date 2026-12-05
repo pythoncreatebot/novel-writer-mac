@@ -142,8 +142,36 @@ final class LongChapterTests: XCTestCase {
         UserDefaults.standard.set(book.folder.path, forKey: "currentBookPath")
         var app: AppModel?
         let model = Perf.ms { app = AppModel() }
+        // 拆开看：第一次取宋体（字体加载）
+        let font = Perf.ms { _ = EditorHarness.format.attributes }
+        Perf.report("启动·第一次加载正文字体", ms: font)
         var window: NSWindow?
+        var parts: [String] = []
         let ui = Perf.ms {
+            var t0 = DispatchTime.now().uptimeNanoseconds
+            func lap(_ name: String) {
+                let t = DispatchTime.now().uptimeNanoseconds
+                parts.append("\(name) \(Int(Double(t - t0) / 1_000_000)) ms"); t0 = t
+            }
+            let host = NSHostingView(rootView: RootView(app: app!).frame(width: 1360, height: 860))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
+                             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            lap("建视图")
+            w.contentView = host
+            w.orderFrontRegardless()
+            lap("放进窗口")
+            RunLoop.main.run(until: Date())
+            lap("主循环")
+            host.layoutSubtreeIfNeeded()
+            lap("布局")
+            w.displayIfNeeded()
+            lap("绘制")
+            window = w
+        }
+        Perf.report("启动·主窗口分段", parts.joined(separator: "，"))
+        // 再开一次（框架已热）
+        let again = Perf.ms {
             let host = NSHostingView(rootView: RootView(app: app!).frame(width: 1360, height: 860))
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -153,8 +181,9 @@ final class LongChapterTests: XCTestCase {
             RunLoop.main.run(until: Date())
             host.layoutSubtreeIfNeeded()
             w.displayIfNeeded()
-            window = w
+            w.close()
         }
+        Perf.report("启动·第二次开主窗口（框架已加载）", ms: again)
         window?.close()
         Perf.report("启动·读书稿（AppModel）", ms: model)
         Perf.report("启动·主窗口第一次画出来", ms: ui)
