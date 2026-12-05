@@ -407,6 +407,29 @@ enum IOCheck {
             check(bm.first?.count == 40_000, "五十万字里统计出场（\(ms) ms）", "\(bm.first?.count ?? -1)")
         }
 
+        log.append("## 设定集导出")
+        do {
+            let c1 = UUID(), c2 = UUID()
+            var notes = BookNotes()
+            notes.outline = "少年下山，卷入江湖。"
+            notes.synopses = [c1: "雨夜，沈砚来到客栈。", c2: "  "]
+            var shen = CodexEntry(kind: .character, name: "沈砚", detail: "说书人。")
+            shen.aliases = "砚哥"
+            notes.codex = [shen,
+                           CodexEntry(kind: .foreshadow, name: "灯笼", detail: "是暗号。", resolved: true, plantedChapter: c1, resolvedChapter: c2),
+                           CodexEntry(kind: .place, name: "", detail: "")]
+            let md = NotesExport.markdown(title: "测试书", notes: notes, chapters: [
+                .init(id: c1, title: "第一章 雨夜", volume: "第一卷"), .init(id: c2, title: "第二章 灯笼", volume: "第一卷")])
+            check(md.hasPrefix("# 测试书 · 设定集") && md.contains("## 全书大纲\n\n少年下山"), "设定集有书名和大纲")
+            check(md.contains("**第一章 雨夜**　雨夜，沈砚来到客栈。") && !md.contains("**第二章 灯笼**"), "只列出写了梗概的章节")
+            check(md.contains("## 人物（1）") && md.contains("- 别名：砚哥") && md.contains("说书人。"), "人物带别名和描述")
+            check(md.contains("- 状态：已回收") && md.contains("- 埋于：第一章 雨夜") && md.contains("- 回收于：第二章 灯笼"), "伏笔带埋/收章节")
+            check(md.contains("（未命名）"), "未命名条目也导出")
+            let empty = NotesExport.markdown(title: "空", notes: BookNotes(), chapters: [])
+            check(empty.contains("还没有设定"), "空设定集有提示")
+            try? Data(md.utf8).write(to: outputDir.appendingPathComponent("export-notes.md"))
+        }
+
         log.append("## 深色模式")
         check(EditorTheme.resolve(EditorTheme.autoRaw, dark: true) == .night && EditorTheme.resolve(EditorTheme.autoRaw, dark: false) == .paper,
               "背景“自动”：深色用夜间、浅色用暖纸")
