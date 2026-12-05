@@ -3,12 +3,13 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum ExportFormat: String, CaseIterable, Identifiable {
-    case txt, webTxt, docx, pdf, epub
+    case txt, webTxt, chapterFiles, docx, pdf, epub
     var id: String { rawValue }
     var label: String {
         switch self {
         case .txt: return "纯文本 TXT"
         case .webTxt: return "网文平台 TXT（段首两全角空格、段间空行）"
+        case .chapterFiles: return "每章一个 TXT（网文格式，放进一个文件夹，按章上传用）"
         case .docx: return "Word 文档 DOCX"
         case .pdf: return "PDF"
         case .epub: return "电子书 EPUB"
@@ -17,6 +18,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     var ext: String {
         switch self {
         case .txt, .webTxt: return "txt"
+        case .chapterFiles: return ""
         default: return rawValue
         }
     }
@@ -60,6 +62,7 @@ enum Exporter {
         switch format {
         case .txt: try Data(plainText(book).utf8).write(to: url, options: .atomic)
         case .webTxt: try Data(webText(book).utf8).write(to: url, options: .atomic)
+        case .chapterFiles: try chapterFiles(book, to: url)
         case .docx: try docx(book).write(to: url, options: .atomic)
         case .epub: try epub(book).write(to: url, options: .atomic)
         case .pdf: try pdf(book, to: url)
@@ -67,6 +70,29 @@ enum Exporter {
     }
 
     // MARK: TXT
+
+    /// 每章一个网文格式 TXT，文件名“001 第一章 风起.txt”，按全书顺序编号。
+    /// 目标文件夹已存在时不覆盖，改名为“xxx 2”。返回实际写入的文件夹。
+    @discardableResult
+    static func chapterFiles(_ book: ExportBook, to url: URL) throws -> URL {
+        let fm = FileManager.default
+        var dir = url
+        var i = 2
+        while fm.fileExists(atPath: dir.path) {
+            dir = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + " \(i)", isDirectory: true)
+            i += 1
+        }
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let all = book.parts.flatMap(\.chapters)
+        let width = max(3, String(all.count).count)
+        for (n, ch) in all.enumerated() {
+            let num = String(repeating: "0", count: max(0, width - String(n + 1).count)) + String(n + 1)
+            let name = (num + " " + ch.title)
+                .replacingOccurrences(of: "/", with: "／").replacingOccurrences(of: ":", with: "：")
+            try Data(webChapter(ch).utf8).write(to: dir.appendingPathComponent(name + ".txt"), options: .atomic)
+        }
+        return dir
+    }
 
     static func plainText(_ book: ExportBook) -> String {
         var out = book.title + "\n"
