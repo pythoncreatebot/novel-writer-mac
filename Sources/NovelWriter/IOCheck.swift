@@ -104,7 +104,7 @@ enum IOCheck {
             .init(title: "第二卷 江湖", chapters: [
                 .init(title: "第三章 落幕", paragraphs: (1...200).map { "第 \($0) 段：江湖路远，后会有期。" }),
             ]),
-        ], includeVolumeTitles: true)
+        ], includeVolumeTitles: true, author: "某 & 人")
         let wantTitles = [["第一章 风起", "第二章 云涌"], ["第三章 落幕"]]
         for f in ExportFormat.allCases {
             let url = outputDir.appendingPathComponent("export-\(f.rawValue).\(f.ext)")
@@ -136,7 +136,7 @@ enum IOCheck {
         // DOCX：结构和再导入
         let docxURL = outputDir.appendingPathComponent("export-docx.docx")
         if let data = try? Data(contentsOf: docxURL), let zip = try? ZipReader(data) {
-            for part in ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml"] {
+            for part in ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "docProps/core.xml"] {
                 let xml = (try? zip.read(part)).flatMap { $0 }
                 check(xml.map(isWellFormedXML) == true, "DOCX \(part) 是合法 XML")
             }

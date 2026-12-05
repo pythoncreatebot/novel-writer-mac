@@ -79,6 +79,8 @@ struct SidebarView: View {
                 Button(v.title) { store.moveChapter(ch.id, toVolume: v.id) }
             }
         }
+        Button("与下一章合并") { store.mergeWithNext(ch.id) }
+            .disabled(!store.canMergeWithNext(ch.id))
         Divider()
         Button("删除（移到回收站）", role: .destructive) { store.deleteChapter(ch.id) }
     }

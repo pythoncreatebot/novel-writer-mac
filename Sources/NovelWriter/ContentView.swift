@@ -194,6 +194,9 @@ struct ExportSheet: View {
                 ForEach(ExportFormat.allCases) { f in Text(f.label).tag(f) }
             }
             .pickerStyle(.radioGroup)
+            TextField("作者署名（可不填）", text: Binding(get: { store.manifest.author ?? "" },
+                                                 set: { store.manifest.author = $0.isEmpty ? nil : $0; store.saveManifest() }))
+                .textFieldStyle(.roundedBorder)
             Toggle("包含卷名", isOn: $includeVolumes)
             Toggle("导出全书", isOn: $allVolumes)
             if !allVolumes {

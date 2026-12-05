@@ -263,6 +263,9 @@ struct AppCommands: Commands {
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             Divider()
             Button("重命名本章") { app.store.renamingID = app.store.selectedChapterID }
+            Button("在光标处拆分本章") { app.splitCurrentChapterAtCaret() }
+                .keyboardShortcut("k", modifiers: [.command, .option])
+            Button("与下一章合并") { if let id = app.store.selectedChapterID { app.store.mergeWithNext(id) } }
             Button("本章历史版本…") { app.showHistory = true }
                 .keyboardShortcut("y", modifiers: [.command, .option])
             Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb() }
