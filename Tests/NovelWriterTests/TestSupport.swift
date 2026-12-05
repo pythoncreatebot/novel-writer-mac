@@ -129,6 +129,8 @@ final class EditorHarness {
         coordinator.flush(snapshot: true)
         store.selectedChapterID = id
         coordinator.load(id)
+        // 跑一次主队列：load 里异步派发的“光标回到开头、滚到顶”要执行（应用里也是马上执行）
+        RunLoop.main.run(until: Date())
         render()
     }
 

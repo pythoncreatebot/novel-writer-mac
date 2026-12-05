@@ -32,7 +32,7 @@ jobs:
           set -o pipefail
           swift build -c release -Xswiftc -enable-testing --build-tests 2>&1 | tail -30
           # 看门狗：某个测试卡住时抓一份调用栈再结束，免得白等
-          ( sleep 600; P=$(pgrep -f xctest | head -1); [ -n "$P" ] && { echo "=== 测试超时，调用栈 ==="; sample "$P" 3 2>&1 | head -150; kill "$P"; } ) > build/tests/hang.txt 2>&1 &
+          ( sleep 480; P=$(pgrep -f xctest | head -1); [ -n "$P" ] && { echo "=== 测试超时，调用栈 ==="; sample "$P" 2 2>&1 | head -600; kill "$P"; } ) > build/tests/hang.txt 2>&1 &
           swift test -c release -Xswiftc -enable-testing --skip-build 2>&1 | tee build/tests/log.txt
       - name: Summary
         if: always()
@@ -45,7 +45,7 @@ jobs:
             echo '```'
             grep -E "Test Case .*(passed|failed)|error:|Executed" build/tests/log.txt | tail -80
             echo '```'
-            [ -s build/tests/hang.txt ] && { echo '```'; head -60 build/tests/hang.txt; echo '```'; }
+            [ -s build/tests/hang.txt ] && { echo '```'; grep -E "NovelWriter|NovelTextView|EditorView" build/tests/hang.txt | head -40; echo '```'; }
           } | tee build/tests/report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Push report to a branch
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)

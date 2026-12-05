@@ -59,7 +59,10 @@ struct EditorView: NSViewRepresentable {
         let scroll = EditorScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
-        scroll.autohidesScrollers = true
+        // 不自动隐藏滚动条：用鼠标（传统滚动条占宽度）时，正文高度刚好在一屏上下，
+        // 滚动条出现→变窄→重排→变矮→滚动条消失→变宽……会无限循环把应用卡死。
+        // 触控板的浮动滚动条不受影响，照样自动淡出。
+        scroll.autohidesScrollers = false
         scroll.borderType = .noBorder
         scroll.documentView = tv
         scroll.drawsBackground = true
@@ -271,9 +274,9 @@ final class NovelTextView: NSTextView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
-        let changed = abs(newSize.width - frame.size.width) > 0.5
+        // 先按新宽度算好左右留白再改尺寸，版心宽度始终不变，避免中间状态触发整章重排
+        if abs(newSize.width - frame.size.width) > 0.5 { updateInsets(width: newSize.width) }
         super.setFrameSize(newSize)
-        if changed { updateInsets() }
     }
 
     override func viewDidMoveToSuperview() {
@@ -282,8 +285,8 @@ final class NovelTextView: NSTextView {
     }
 
     /// 版心居中；打字机模式下上下留出半屏空白，让光标行能停在中间
-    func updateInsets() {
-        let w = enclosingScrollView?.contentSize.width ?? bounds.width
+    func updateInsets(width: CGFloat? = nil) {
+        let w = width ?? enclosingScrollView?.contentSize.width ?? bounds.width
         let side = max(28, (w - columnWidth) / 2)
         var vertical: CGFloat = 48
         if typewriterMode, let h = enclosingScrollView?.contentSize.height { vertical = max(48, h / 2 - 20) }
