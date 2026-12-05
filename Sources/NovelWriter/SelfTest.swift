@@ -237,6 +237,13 @@ enum SelfTest {
                 lat.append(ms { tv.insertText(String(ch), replacementRange: tv.selectedRange()); tv.displayIfNeeded() })
             }
             timings["大书打字单字最慢(ms)"] = lat.max() ?? 0
+            if let scroll = tv.enclosingScrollView, let lm = tv.layoutManager, let tc = tv.textContainer {
+                lm.ensureLayout(for: tc)
+                let used = lm.usedRect(for: tc)
+                let right = used.maxX + tv.textContainerOrigin.x
+                check("正文不超出可见宽度", tv.frame.width <= scroll.contentSize.width + 1 && right <= scroll.contentSize.width + 1,
+                      "视图 \(Int(tv.frame.width)) / 可见 \(Int(scroll.contentSize.width)) / 文字右缘 \(Int(right))")
+            }
         }
         timings["全书搜索(ms)"] = ms { _ = store.search("打更人", regex: false) }
         let hits = store.search("梆子", regex: false, limit: 100_000)
