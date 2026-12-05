@@ -61,16 +61,22 @@ jobs:
         run: |
           APP="$PWD/build/小说写作.app"
           for mode in light dark; do
-            open -n "$APP" --args -appearance $mode -currentBookPath "$PWD/out/demo-book" -showInspector YES
+            open -n "$APP" --args -didShowWelcome YES -appearance $mode -currentBookPath "$PWD/out/demo-book" -showInspector YES
             sleep 8
             screencapture -x "out/screenshot-$mode.png" || true
             pkill -x NovelWriter || true
             sleep 2
           done
           # “打开方式”：把 TXT 交给应用，应弹出导入预览
-          open -a "$APP" "$PWD/out/export-webTxt.txt" --args -currentBookPath "$PWD/out/demo-book"
+          open -a "$APP" "$PWD/out/export-webTxt.txt" --args -didShowWelcome YES -currentBookPath "$PWD/out/demo-book"
           sleep 10
           screencapture -x "out/screenshot-open-with.png" || true
+          pkill -x NovelWriter || true
+          sleep 2
+          # 第一次启动（空书库）：应显示欢迎页
+          NOVELWRITER_LIBRARY="$(mktemp -d)/书库" "$APP/Contents/MacOS/NovelWriter" -didShowWelcome NO -currentBookPath /nonexistent &
+          sleep 10
+          screencapture -x "out/screenshot-welcome.png" || true
           pkill -x NovelWriter || true
       - name: Summary
         if: always()

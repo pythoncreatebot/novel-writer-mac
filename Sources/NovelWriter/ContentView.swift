@@ -72,6 +72,16 @@ struct ContentView: View {
         .sheet(isPresented: $app.showImport) { ImportSheet(app: app) }
         .sheet(isPresented: $app.showRenumber) { RenumberSheet(store: store) }
         .sheet(isPresented: $app.showBookCheck) { BookCheckSheet(store: store) }
+        .sheet(isPresented: $app.showWelcome) { WelcomeSheet(app: app) }
+        .onAppear {
+            // 第一次打开、书架上只有一本空书时显示欢迎页；已经在写的人不打扰
+            let d = UserDefaults.standard
+            guard !d.bool(forKey: "didShowWelcome"), !SelfTest.isActive else { return }
+            d.set(true, forKey: "didShowWelcome")
+            if app.books.count <= 1 && store.stats.total == 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.showWelcome = true }
+            }
+        }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in acceptManuscriptDrop(providers) }
         .sheet(isPresented: $app.showHistory) {
             if let id = store.selectedChapterID {
