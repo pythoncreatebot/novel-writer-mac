@@ -286,6 +286,23 @@ enum IOCheck {
             check(false, "建章节操作测试书")
         }
 
+        // 书稿体检
+        let checkFolder = outputDir.appendingPathComponent("check-book", isDirectory: true)
+        try? fm.removeItem(at: checkFolder)
+        let checkBook = ImportedBook(title: "体检", volumes: [.init(title: "第一卷", chapters: [
+            .init(title: "第一章 起", text: String(repeating: "正文", count: 600)),
+            .init(title: "第二章 空", text: ""),
+            .init(title: "第四章 短", text: "这里TODO待补,还没写"),
+            .init(title: "第四章 短", text: String(repeating: "正文", count: 600)),
+        ])])
+        if (try? BookStore.createBook(checkBook, in: checkFolder)) != nil {
+            let issues = BookCheck.run(BookStore(folder: checkFolder, defaultTitle: "体检"), minWords: 1000)
+            let kinds = Set(issues.map(\.kind))
+            check(kinds == Set(BookIssue.Kind.allCases), "书稿体检找出空章、短章、重名、跳号、待办、半角标点",
+                  issues.map { "\($0.kind.rawValue):\($0.chapterTitle)" }.joined(separator: "，"))
+            check(issues.filter { $0.chapterTitle == "第一章 起" }.isEmpty, "正常章节不误报")
+        }
+
         // 排版整理
         log.append("")
         log.append("## 排版整理")

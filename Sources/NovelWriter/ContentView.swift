@@ -71,6 +71,7 @@ struct ContentView: View {
         .sheet(isPresented: $app.showExport) { ExportSheet(app: app, store: store) }
         .sheet(isPresented: $app.showImport) { ImportSheet(app: app) }
         .sheet(isPresented: $app.showRenumber) { RenumberSheet(store: store) }
+        .sheet(isPresented: $app.showBookCheck) { BookCheckSheet(store: store) }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in acceptManuscriptDrop(providers) }
         .sheet(isPresented: $app.showHistory) {
             if let id = store.selectedChapterID {
