@@ -210,12 +210,12 @@ struct EditorView: NSViewRepresentable {
 final class EditorScrollView: NSScrollView {
     override func tile() {
         super.tile()
-        guard let tv = documentView as? NovelTextView else { return }
+        guard let tv = documentView as? NSTextView else { return }
         let w = contentSize.width
         if abs(tv.frame.width - w) > 0.5 {
             tv.setFrameSize(NSSize(width: w, height: max(tv.frame.height, contentSize.height)))
         }
-        tv.updateInsets()
+        (tv as? NovelTextView)?.updateInsets()
     }
 }
 

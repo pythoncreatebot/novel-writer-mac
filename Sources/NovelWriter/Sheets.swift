@@ -209,7 +209,7 @@ struct ReadOnlyText: NSViewRepresentable {
         tv.isVerticallyResizable = true
         tv.autoresizingMask = [.width]
         tv.textContainerInset = NSSize(width: 12, height: 12)
-        let scroll = NSScrollView()
+        let scroll = EditorScrollView()
         scroll.hasVerticalScroller = true
         scroll.documentView = tv
         return scroll
