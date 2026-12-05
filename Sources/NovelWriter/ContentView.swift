@@ -235,16 +235,27 @@ struct ExportSheet: View {
     private func runExport() {
         let panel = NSSavePanel()
         let current = onlyCurrentChapter ? store.selectedChapterID.flatMap { store.chapter($0) } : nil
-        panel.nameFieldStringValue = store.manifest.title + (current.map { " " + $0.title } ?? "") + "." + format.ext
-        if let type = UTType(filenameExtension: format.ext) { panel.allowedContentTypes = [type] }
+        let base = store.manifest.title + (current.map { " " + $0.title } ?? "")
+        panel.nameFieldStringValue = format == .chapterFiles ? base + " 分章" : base + "." + format.ext
+        if format == .chapterFiles {
+            panel.message = "将新建这个文件夹，每章一个 TXT"
+        } else if let type = UTType(filenameExtension: format.ext) {
+            panel.allowedContentTypes = [type]
+        }
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let book = Exporter.makeBook(store, volumeIDs: allVolumes || current != nil ? nil : chosen,
                                      chapterIDs: current.map { Set([$0.id]) }, includeVolumeTitles: includeVolumes)
         do {
-            try Exporter.export(book, format: format, to: url)
-            message = "已导出：\(url.lastPathComponent)"
-            NSWorkspace.shared.activateFileViewerSelecting([url])
+            if format == .chapterFiles {
+                let dir = try Exporter.chapterFiles(book, to: url)
+                message = "已导出 \(book.parts.reduce(0) { $0 + $1.chapters.count }) 个文件到：\(dir.lastPathComponent)"
+                NSWorkspace.shared.activateFileViewerSelecting([dir])
+            } else {
+                try Exporter.export(book, format: format, to: url)
+                message = "已导出：\(url.lastPathComponent)"
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
         } catch {
             message = "导出失败：\(error.localizedDescription)"
         }

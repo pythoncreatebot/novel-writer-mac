@@ -2,7 +2,8 @@ import SwiftUI
 
 /// 右侧资料栏：设定库 / 大纲与伏笔线 / 字数统计
 struct InspectorView: View {
-    @ObservedObject var store: BookStore
+    /// 不订阅整个 store：切章时资料栏只有真正用到当前章节的面板（大纲）才刷新
+    let store: BookStore
     @ObservedObject var notes: NotesStore
     @State private var tab = 0
 
@@ -31,7 +32,8 @@ struct InspectorView: View {
 // MARK: - 设定库
 
 private struct CodexPanel: View {
-    @ObservedObject var store: BookStore
+    /// 不订阅 store，切章不重画设定库；“本章”模式靠下面的 onReceive 跟着切章刷新
+    let store: BookStore
     @ObservedObject var notes: NotesStore
     @State private var kind: CodexKind = .character
     @State private var query = ""
@@ -51,8 +53,10 @@ private struct CodexPanel: View {
         }
     }
 
-    private func refreshChapterText() {
-        guard inChapter, let id = store.selectedChapterID else { chapterText = ""; return }
+    private func refreshChapterText(_ chapterID: UUID?? = nil) {
+        // Published 在赋值前发出新值，所以切章时用传进来的新章节
+        let current = chapterID ?? store.selectedChapterID
+        guard inChapter, let id = current else { chapterText = ""; return }
         store.flushHandler?()
         chapterText = store.readChapter(id)
     }
@@ -121,8 +125,8 @@ private struct CodexPanel: View {
             }
         }
         .onAppear { refreshChapterText() }
-        .onChange(of: store.selectedChapterID) { _ in refreshChapterText() }
-        .onChange(of: store.reloadToken) { _ in refreshChapterText() }
+        .onReceive(store.$selectedChapterID.dropFirst()) { id in if inChapter { refreshChapterText(.some(id)) } }
+        .onReceive(store.$reloadToken.dropFirst()) { _ in if inChapter { DispatchQueue.main.async { refreshChapterText() } } }
     }
 
     private func entryBinding(_ id: UUID) -> Binding<CodexEntry> {
