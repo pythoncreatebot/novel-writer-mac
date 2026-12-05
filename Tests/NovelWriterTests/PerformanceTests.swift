@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import NovelWriter
 
@@ -215,5 +216,48 @@ final class PerformanceTests: XCTestCase {
         Perf.report("自动保存·后台写盘剩余", ms: drain)
         XCTAssertEqual(store.readChapter(book.chapterIDs[0]), big + "19")
         XCTAssertLessThan(Perf.Stats(samples: samples).pct(0.95), 30)
+    }
+
+    // MARK: 界面（SwiftUI 左侧章节列表 + 右侧资料栏）
+
+    /// 切章时左侧 200 章的列表和右侧资料栏要跟着刷新，这部分 SwiftUI 的开销
+    func test8_SidebarAndInspectorOnSwitch() throws {
+        let store = BookStore(folder: book.folder, defaultTitle: "测试大书")
+        let root = HStack(spacing: 0) {
+            SidebarView(store: store).frame(width: 240)
+            InspectorView(store: store, notes: store.notes).frame(width: 300)
+        }
+        let host = NSHostingView(rootView: root)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 860), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func settle() {
+            RunLoop.main.run(until: Date())
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        settle()
+        var samples: [Double] = []
+        for i in 0..<40 {
+            let id = book.chapterIDs[(i * 7 + 3) % book.chapterIDs.count]
+            samples.append(Perf.ms {
+                store.selectedChapterID = id
+                settle()
+            })
+        }
+        let s = Perf.Stats(samples: samples)
+        Perf.report("切章时界面刷新（章节列表 200 章 + 资料栏）", s.summary)
+        // 统计数字变化（打字时每 0.25 秒一次）引起的刷新
+        var counts: [Double] = []
+        for i in 0..<40 {
+            counts.append(Perf.ms {
+                store.stats.currentChapter = 1000 + i
+                settle()
+            })
+        }
+        Perf.report("字数变化时界面刷新", Perf.Stats(samples: counts).summary)
     }
 }
