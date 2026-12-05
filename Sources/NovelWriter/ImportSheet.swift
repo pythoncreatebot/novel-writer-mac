@@ -95,7 +95,7 @@ struct ImportSheet: View {
                 Spacer()
                 VStack(spacing: 8) {
                     Image(systemName: "doc.text").font(.system(size: 36)).foregroundStyle(.secondary)
-                    Text("选择 TXT、Word（.docx/.doc）、RTF 书稿，或直接拖进来").foregroundStyle(.secondary)
+                    Text("选择 TXT、Word、RTF 书稿，或一章一个文件的文件夹；也可以直接拖进来").foregroundStyle(.secondary)
                     if !error.isEmpty { Text(error).foregroundStyle(.red).multilineTextAlignment(.center) }
                 }
                 .frame(maxWidth: .infinity)
@@ -113,11 +113,17 @@ struct ImportSheet: View {
         .padding(20)
         .frame(width: 560, height: 520)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard let p = providers.first else { return false }
-            _ = p.loadObject(ofClass: URL.self) { u, _ in
-                if let u { DispatchQueue.main.async { load(u) } }
+            // 可以一次拖进多个文件或一个文件夹
+            var urls: [URL] = []
+            let group = DispatchGroup()
+            for p in providers {
+                group.enter()
+                _ = p.loadObject(ofClass: URL.self) { u, _ in
+                    DispatchQueue.main.async { if let u { urls.append(u) }; group.leave() }
+                }
             }
-            return true
+            group.notify(queue: .main) { if !urls.isEmpty { load(urls) } }
+            return !providers.isEmpty
         }
         .onAppear {
             if let pending = app.pendingImportURL {
@@ -163,24 +169,26 @@ struct ImportSheet: View {
 
     private func pick() {
         let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
         panel.allowedContentTypes = Importer.supportedExtensions.compactMap { UTType(filenameExtension: $0) }
-        panel.message = "选择要导入的书稿（TXT、Word、RTF）"
-        guard panel.runModal() == .OK, let u = panel.url else {
+        panel.message = "选择一个书稿文件；也可以多选“一章一个文件”的文件，或选整个文件夹（子文件夹各成一卷）"
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else {
             if book == nil && !loading { dismiss() }
             return
         }
-        load(u)
+        load(panel.urls)
     }
 
-    private func load(_ u: URL) {
-        url = u
+    private func load(_ u: URL) { load([u]) }
+
+    private func load(_ us: [URL]) {
+        url = us.first
         loading = true
         error = ""
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Result<ImportedBook, Error> in
-                Result { try Importer.load(u) }
+                Result { try Importer.load(us) }
             }.value
             loading = false
             switch result {

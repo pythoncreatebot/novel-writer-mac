@@ -184,8 +184,9 @@ struct ExportSheet: View {
     @ObservedObject var app: AppModel
     @ObservedObject var store: BookStore
     @Environment(\.dismiss) private var dismiss
-    @State private var format: ExportFormat = .webTxt
-    @State private var includeVolumes = true
+    // 记住上次的导出选项
+    @AppStorage("exportFormat") private var format: ExportFormat = .webTxt
+    @AppStorage("exportIncludeVolumes") private var includeVolumes = true
     @State private var allVolumes = true
     @State private var onlyCurrentChapter = false
     @State private var chosen: Set<UUID> = []

@@ -48,7 +48,88 @@ enum Importer {
 
     /// 读文件并自动分卷分章
     static func load(_ url: URL) throws -> ImportedBook {
+        if isDirectory(url) { return try loadFolder(url) }
         let title = url.deletingPathExtension().lastPathComponent
+        let lines = try readLines(url)
+        var book = split(lines, title: cleanBookTitle(title))
+        book.author = findAuthor(lines)
+        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
+        return book
+    }
+
+    /// 选了多个文件：一个文件一章（文件里本身有多章就照常分章），按文件名自然顺序
+    static func load(_ urls: [URL]) throws -> ImportedBook {
+        if urls.count == 1 { return try load(urls[0]) }
+        let sorted = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        var chapters: [ImportedBook.Chapter] = []
+        var volumes: [ImportedBook.Volume] = []
+        for u in sorted {
+            if isDirectory(u) {
+                let sub = try loadFolder(u)
+                volumes += sub.volumes
+            } else {
+                chapters += try chaptersFromFile(u)
+            }
+        }
+        if !chapters.isEmpty { volumes.insert(ImportedBook.Volume(title: "第一卷", chapters: chapters), at: 0) }
+        let title = sorted.first.map { $0.deletingLastPathComponent().lastPathComponent } ?? "导入的书"
+        let book = ImportedBook(title: title, volumes: volumes)
+        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
+        return book
+    }
+
+    /// 一个文件夹：里面的文件各成一章；子文件夹各成一卷
+    static func loadFolder(_ dir: URL) throws -> ImportedBook {
+        let fm = FileManager.default
+        let items = (try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]))
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        var volumes: [ImportedBook.Volume] = []
+        var loose: [ImportedBook.Chapter] = []
+        for u in items {
+            if isDirectory(u) {
+                let files = ((try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
+                    .filter { supportedExtensions.contains($0.pathExtension.lowercased()) }
+                    .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+                let chs = files.flatMap { (try? chaptersFromFile($0)) ?? [] }
+                if !chs.isEmpty { volumes.append(.init(title: u.lastPathComponent, chapters: chs)) }
+            } else if supportedExtensions.contains(u.pathExtension.lowercased()) {
+                loose += (try? chaptersFromFile(u)) ?? []
+            }
+        }
+        if !loose.isEmpty { volumes.insert(.init(title: volumes.isEmpty ? "第一卷" : "正文", chapters: loose), at: 0) }
+        let book = ImportedBook(title: cleanBookTitle(dir.lastPathComponent), volumes: volumes)
+        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
+        return book
+    }
+
+    /// 一个文件 → 章节：文件里有两个以上章名就按章名分；否则整篇一章，章名取首行（像章名时）或文件名
+    static func chaptersFromFile(_ url: URL) throws -> [ImportedBook.Chapter] {
+        let lines = try readLines(url).map { SourceLine(text: clean($0.text), headingLevel: $0.headingLevel) }
+        let titled = lines.filter { isChapterTitle($0.text) }.count
+        if titled >= 2 {
+            return split(lines, title: url.deletingPathExtension().lastPathComponent).volumes.flatMap(\.chapters)
+        }
+        var body = lines.map(\.text).filter { !$0.isEmpty }
+        var title = chapterTitle(fromFileName: url.deletingPathExtension().lastPathComponent)
+        if let first = body.first, isChapterTitle(first) || (lines.first(where: { !$0.text.isEmpty })?.headingLevel != nil && first.count <= 40) {
+            title = first
+            body.removeFirst()
+        }
+        return [ImportedBook.Chapter(title: title, text: body.joined(separator: "\n"))]
+    }
+
+    /// “003-第三章 落幕” → “第三章 落幕”；“12.txt” 保持 “12”
+    static func chapterTitle(fromFileName name: String) -> String {
+        let stripped = name.replacingOccurrences(of: "^[0-9]+[\\s._\\-、]+", with: "", options: .regularExpression)
+        return stripped.isEmpty ? name : stripped
+    }
+
+    static func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
+    /// 按扩展名读出文字行
+    static func readLines(_ url: URL) throws -> [SourceLine] {
         let ext = url.pathExtension.lowercased()
         let data = try Data(contentsOf: url)
         let lines: [SourceLine]
@@ -64,10 +145,7 @@ enum Importer {
             lines = textLines(s)
         default: throw ImportError.unsupported(ext)
         }
-        var book = split(lines, title: cleanBookTitle(title))
-        book.author = findAuthor(lines)
-        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
-        return book
+        return lines
     }
 
     /// 文件名里常见的《》和“作者：xxx”去掉
