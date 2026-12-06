@@ -13,7 +13,9 @@ struct RootView: View {
 
 struct ContentView: View {
     @ObservedObject var app: AppModel
-    @ObservedObject var store: BookStore
+    /// 不订阅整个 store：切章、改卷章结构时只有编辑器那一栏（EditorColumn）重算，
+    /// 不用把整个窗口（分栏、工具栏、资料栏、十几个弹窗）的 body 再算一遍
+    let store: BookStore
 
     @AppStorage(Pref.fontFamily) private var fontFamily = "Songti SC"
     @AppStorage(Pref.fontSize) private var fontSize = 18.0
@@ -41,16 +43,7 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 380)
         } detail: {
             HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    EditorView(store: store,
-                               chapterID: store.selectedChapterID,
-                               reloadToken: store.reloadToken,
-                               format: format,
-                               typewriter: typewriter || app.focusMode)
-                    if !app.focusMode {
-                        StatusBar(stats: store.stats, theme: format.theme)
-                    }
-                }
+                EditorColumn(store: store, format: format, typewriter: typewriter || app.focusMode, focusMode: app.focusMode)
                 if showInspector && !app.focusMode {
                     Divider()
                     InspectorView(store: store, notes: store.notes)
@@ -59,8 +52,6 @@ struct ContentView: View {
             }
             .background(Color(nsColor: format.theme.background))
         }
-        .navigationTitle(store.selectedChapterID.flatMap { store.chapter($0)?.title } ?? store.manifest.title)
-        .navigationSubtitle(store.manifest.title)
         .toolbar { toolbar }
         .onChange(of: app.focusMode) { focus in
             withAnimation(.easeInOut(duration: 0.2)) { columns = focus ? .detailOnly : .all }
@@ -160,6 +151,31 @@ struct ContentView: View {
             Button { showInspector.toggle() } label: { Label("资料栏", systemImage: "sidebar.right") }
                 .help("设定库、大纲、统计 ⌥⌘0")
         }
+    }
+}
+
+// MARK: - 编辑器一栏
+
+/// 编辑器 + 状态栏 + 窗口标题：切章时只有这一栏跟着 store 重算
+private struct EditorColumn: View {
+    @ObservedObject var store: BookStore
+    let format: EditorFormat
+    let typewriter: Bool
+    let focusMode: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            EditorView(store: store,
+                       chapterID: store.selectedChapterID,
+                       reloadToken: store.reloadToken,
+                       format: format,
+                       typewriter: typewriter)
+            if !focusMode {
+                StatusBar(stats: store.stats, theme: format.theme)
+            }
+        }
+        .navigationTitle(store.selectedChapterID.flatMap { store.chapter($0)?.title } ?? store.manifest.title)
+        .navigationSubtitle(store.manifest.title)
     }
 }
 

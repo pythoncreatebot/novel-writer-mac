@@ -53,8 +53,7 @@ enum Importer {
         let lines = try readLines(url)
         var book = split(lines, title: cleanBookTitle(title))
         book.author = findAuthor(lines)
-        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
-        return book
+        return try nonEmpty(book)
     }
 
     /// 选了多个文件：一个文件一章（文件里本身有多章就照常分章），按文件名自然顺序
@@ -73,9 +72,7 @@ enum Importer {
         }
         if !chapters.isEmpty { volumes.insert(ImportedBook.Volume(title: "第一卷", chapters: chapters), at: 0) }
         let title = sorted.first.map { $0.deletingLastPathComponent().lastPathComponent } ?? "导入的书"
-        let book = ImportedBook(title: title, volumes: volumes)
-        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
-        return book
+        return try nonEmpty(ImportedBook(title: title, volumes: volumes))
     }
 
     /// 一个文件夹：里面的文件各成一章；子文件夹各成一卷
@@ -97,7 +94,10 @@ enum Importer {
             }
         }
         if !loose.isEmpty { volumes.insert(.init(title: volumes.isEmpty ? "第一卷" : "正文", chapters: loose), at: 0) }
-        let book = ImportedBook(title: cleanBookTitle(dir.lastPathComponent), volumes: volumes)
+        return try nonEmpty(ImportedBook(title: cleanBookTitle(dir.lastPathComponent), volumes: volumes))
+    }
+
+    private static func nonEmpty(_ book: ImportedBook) throws -> ImportedBook {
         guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
         return book
     }
@@ -217,11 +217,38 @@ enum Importer {
         return total == 0 ? 0 : Double(good) / Double(total)
     }
 
+    /// 按行切开，换行符和 NSString.enumerateLines 一致（\n、\r、\r\n、U+0085、U+2028、U+2029），
+    /// 末尾的换行不多出一个空行。直接在 Swift 字符串上切：enumerateLines 切出的是桥接字符串，
+    /// 之后拼接、修剪每个字都要走一次 Objective-C 调用，几十万字导入慢好几倍。
+    static func splitLines(_ s: String) -> [String] {
+        var s = s
+        s.makeContiguousUTF8()   // 从 NSString 来的（RTF、GB18030 解码）先转成原生字符串
+        let us = s.unicodeScalars
+        var out: [String] = []
+        var start = us.startIndex
+        var i = start
+        while i < us.endIndex {
+            switch us[i] {
+            case "\n", "\r", "\u{85}", "\u{2028}", "\u{2029}":
+                out.append(String(us[start..<i]))
+                var next = us.index(after: i)
+                if us[i] == "\r", next < us.endIndex, us[next] == "\n" { next = us.index(after: next) }
+                start = next
+                i = next
+            default:
+                i = us.index(after: i)
+            }
+        }
+        if start < us.endIndex { out.append(String(us[start..<us.endIndex])) }
+        return out
+    }
+
     static func textLines(_ s: String) -> [SourceLine] {
-        var lines: [SourceLine] = []
-        s.enumerateLines { line, _ in lines.append(SourceLine(text: line)) }
+        let lines = splitLines(s).map { SourceLine(text: $0) }
         // Markdown 标题：# 第一卷 / ## 第一章
         return lines.map { l in
+            // 绝大多数行不以 # 开头：先看第一个非空格字符，免得每行都复制一遍
+            guard let first = l.text.unicodeScalars.first(where: { !CharacterSet.whitespaces.contains($0) }), first == "#" else { return l }
             let t = l.text.trimmingCharacters(in: .whitespaces)
             guard t.hasPrefix("#") else { return l }
             let level = t.prefix { $0 == "#" }.count
@@ -239,10 +266,13 @@ enum Importer {
         "^(?:正文[\\s\u{3000}]*)?(第[\(numerals)]+[章回节集幕话折]|(序章|序言|序幕|楔子|引子|引言|前言|尾声|后记|终章|完结感言|番外|外传|间章)(?=\(sep)|[\(numerals)]|$)|Chapter\\s*\\d+|CHAPTER\\s*\\d+)")
     static let volumeRegex = try! NSRegularExpression(pattern: "^第[\(numerals)]+[卷部册](?=\(sep)|$)|^(卷[\(numerals)]+)(?=\(sep)|$)")
 
+    private static let trimSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}\u{00A0}\u{FEFF}\t"))
+    private static let bracketPairs: [Character: Character] = ["【": "】", "[": "]", "〖": "〗", "［": "］", "《": "》"]
+
     static func clean(_ line: String) -> String {
-        let t = line.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}\u{00A0}\u{FEFF}\t")))
+        let t = line.trimmingCharacters(in: trimSet)
         // 【第一章 风起】、[第一章]、〖第一卷〗：去掉外面的括号
-        let pairs: [Character: Character] = ["【": "】", "[": "]", "〖": "〗", "［": "］", "《": "》"]
+        let pairs = bracketPairs
         if let f = t.first, let close = pairs[f], t.last == close, t.count > 2 {
             let inner = String(t.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
             if isChapterTitle(inner) || isVolumeTitle(inner) { return inner }
@@ -271,14 +301,26 @@ enum Importer {
         re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
     }
 
+    /// 两个标题正则都锚在行首，能匹配的行第一个字只可能是这些。
+    /// 先看首字，绝大多数正文行不用数字数、不用跑正则（几十万字导入快很多）
+    static let chapterFirstChars: Set<Unicode.Scalar> = ["正", "第", "序", "楔", "引", "前", "尾", "后", "终", "完", "番", "外", "间", "C"]
+    static let volumeFirstChars: Set<Unicode.Scalar> = ["第", "卷"]
+
+    /// 不超过 max 个字（UTF-16 长度不超过时一定不超过，不用逐字数）
+    private static func isShort(_ s: String, max: Int) -> Bool {
+        s.utf16.count <= max || s.count <= max
+    }
+
     /// 像标题的行：短、以“第X章”等开头，不像一句正文
     static func isChapterTitle(_ s: String) -> Bool {
-        guard !s.isEmpty, s.count <= 40, matches(chapterRegex, s) else { return false }
+        guard let f = s.unicodeScalars.first, chapterFirstChars.contains(f),
+              isShort(s, max: 40), matches(chapterRegex, s) else { return false }
         return !looksLikeSentence(s)
     }
 
     static func isVolumeTitle(_ s: String) -> Bool {
-        guard !s.isEmpty, s.count <= 40, matches(volumeRegex, s) else { return false }
+        guard let f = s.unicodeScalars.first, volumeFirstChars.contains(f),
+              isShort(s, max: 40), matches(volumeRegex, s) else { return false }
         return !looksLikeSentence(s)
     }
 
@@ -293,7 +335,12 @@ enum Importer {
     /// 优先认“第X章/第X卷”等标题；认不出时退回到 Word/Markdown 的标题样式；
     /// 都没有就整篇按长度切成若干部分，免得一章几十万字。
     static func split(_ lines: [SourceLine], title: String) -> ImportedBook {
-        let cleaned = lines.map { SourceLine(text: clean($0.text), headingLevel: $0.headingLevel) }
+        // clean 里的 trimmingCharacters 返回桥接字符串：转成原生的，后面拼接整章正文快得多
+        let cleaned = lines.map { l -> SourceLine in
+            var t = clean(l.text)
+            t.makeContiguousUTF8()
+            return SourceLine(text: t, headingLevel: l.headingLevel)
+        }
         let regexChapters = cleaned.filter { isChapterTitle($0.text) }.count
         let headingLevels = Set(cleaned.compactMap(\.headingLevel))
         let numeric = regexChapters == 0 && headingLevels.isEmpty ? numericTitleIndices(cleaned) : []

@@ -104,6 +104,8 @@ final class LongChapterTests: XCTestCase {
         var n = 0
         let t = Perf.ms { n = store.replaceAll("铜钱", with: "铜板", regex: false) }
         Perf.report("全书替换（\(n) 处，含每章留历史版本）", ms: t)
+        let drain = Perf.ms { store.drainIO() }
+        Perf.report("全书替换·后台写盘和留版本剩余", ms: drain)
         let back = Perf.ms { _ = store.replaceAll("铜板", with: "铜钱", regex: false) }
         Perf.report("全书替换回来", ms: back)
         store.drainIO()
