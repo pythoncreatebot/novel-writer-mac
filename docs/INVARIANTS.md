@@ -82,6 +82,13 @@ PROPERTY_SEED=12345 swift test --filter BugPropertyTests     # 换一批随机�
 | I21 | 思维导图自动布局 `GraphLayout.compute` 确定性一致、坐标全有限（无 NaN/Inf）、节点互不重合 | 随机 ✅ |
 | I22 | 「仅看本章相关」关系子图只含本章出场节点与 1-hop 邻居，所有返回边两端封闭无断边 | 随机 ✅ |
 | I23 | 笔记/大纲多行编辑器 `NoteTextEditor` 顶部内边距 ≥ 8pt 且首行汉字 `topY ≥ 8pt`，首行中文顶部永不被裁切 | 回归测试 ✅ |
+| I24 | `NoteTextEditor` 切换 `documentID` 后自动清空 Undo 栈（⌘Z 绝不跨章串改）、滚回顶部保留上边距，且 IME 组字期间不覆写绑定 | 回归 + UI 几何测试 ✅ |
+| I25 | `BookCheck.findNameTypos` 3–4 字人名中间字错字按位置去重精确计数；`FlatCounter` Apriori `findCliches` 与朴素全字典实现完全等价 | 论证 + 随机，**找到反例已修** |
+| I26 | 多核并行 `Backup.packFolder` 与串行 `ZipWriter` 产出**逐字节完全一致**的 ZIP；单遍并行 POSIX `stat` 指纹忽略 `history/` 且对任意改动敏感 | 论证 + 随机 ✅ |
+| I27 | `setChapterMeta` 保留输入中尾空格且 `drainIO()` 后防抖落盘可重开；O(1) 缓存 `bufferedSummary` 与线性过滤恒等；批量 `deleteVolume` 回收站守恒 | 随机 ✅ |
+| I28 | O(F) `ForeshadowGrouping.build` 与逐章线性 `.filter` 在埋下/推进/回收三列表上顺序与元素完全等价 | 随机 ✅ |
+| I29 | 纯 UTF-8 `memmem` + `utf16Length` + `utf8Context` 在含 4 字节 Emoji 代理对与起止边界的文本上与正则参考完全等价 | 论证 + 随机 ✅ |
+| I30 | 互斥弹窗状态 `ActiveSheet` 标识唯一（任意时刻至多 1 个主弹窗）；`FormatControls` 实际拟合宽度 ≤ `panelWidth` | 穷举 + 几何断言 ✅ |
 | M1–M6 | 书稿状态机（见下） | 模型 ✅ |
 
 ### 状态机模型检查（M1–M6）
@@ -103,11 +110,13 @@ PROPERTY_SEED=12345 swift test --filter BugPropertyTests     # 换一批随机�
 - **后台写盘读写一致（#8）。** 写盘都在串行队列 `io` 上 `async` 执行，读用 `io.sync`。串行队列先进先出，`sync` 的块排在之前所有已提交的块之后，所以读一定看到最后一次已提交的写。
 - **拖放（4f67a41）。** 把章从原位置拿掉后，若在同一卷且原位置在落点之前，落点下标减一，正好补偿拿掉造成的左移；其他情况落点不变。所以章落在“放下时那一章”的前面，其他章相对顺序不变。
 - **I8 内存缓存强一致性。** 每次写盘前在锁内递增 `pending[id]` 并同步更新 `entries[id].text`，写盘完成后在锁内更新 `stamp` 并递减 `pending[id]`。`pending[id] > 0` 时所有读直接看到最新内存值；`pending[id] == 0` 时读前用 POSIX `stat` 校验 `(mtimeNs, size)`，若外部修改则立即失效并回退读盘，因此缓存与磁盘在任意并发交错下严格线性一致。
-- **I10 UTF-8 `memmem` 预过滤等价性。** 当查询词 `q` 满足每个标量 `s.lowercaseMapping == s.uppercaseMapping == String(s)`（所有汉字、中文标点、数字均满足）时，大小写不敏感匹配退化为精确字面匹配；又因 UTF-8 具备自同步性（首字节 `0xxxxxxx`/`11xxxxxx` 与续字节 `10xxxxxx` 集合不相交），任意字节匹配必落在合法字符边界上，故 `memmem == nil` 当且仅当章节内无任何命中。
+- **I10 / I29 UTF-8 `memmem` 与无 NSString 上下文等价性。** 当查询词 `q` 满足每个标量 `s.lowercaseMapping == s.uppercaseMapping == String(s)`（所有汉字、中文标点、数字、Emoji 均满足）时，大小写不敏感匹配退化为精确字面匹配；又因 UTF-8 具备自同步性（首字节 `0xxxxxxx`/`11xxxxxx` 与续字节 `10xxxxxx` 集合不相交），任意字节匹配必落在合法标量边界上；`utf16Length` 按首字节 `< 0xF0` 计 1、`>= 0xF0` 计 2（严格对应 BMP 单码元 vs 辅助平面 UTF-16 代理对），因此增量偏移 `u16` 与 `NSString` 坐标恒等。
+- **I25b Apriori 两遍剪枝口头禅检测等价性。** 任意 3/4 字连续汉字串 `abc`/`abcd` 的出现次数满足单调性 `count(abcd) ≤ count(abc) ≤ count(ab)`，故若 `count(ab) < threshold` 则任何以 `ab` 为前缀的 3/4 字串必然 `< threshold`，第二遍仅扩展高频 2-gram 前缀无任何漏检；`FlatCounter` 键为大端打包 UTF-16 码元（`0x4E00...0x9FFF`），同长度 `UInt64` 序严格等价于 Unicode 字典序，且值槽为 `Int32` 永不发生 `UInt16` 溢出回绕。
+- **I26 并行 ZIP 确定性。** `Backup.packFolder` 先对相对路径字典序排序，再按索引 `i` 并行计算每条 `PreparedEntry`（硬件 `zlib.crc32` + raw deflate），最后按严格下标 `0..<n` 顺序写入 `ZipWriter`，因而与串行版本逐字节完全相同。
 
 ## 三、找到并修掉的反例
 
-CI 与本地属性测试一共推翻了 13 处（报告里都是缩小后的最小反例）：
+CI 与本地属性测试及形式化审计一共推翻了 18 处（报告里都是缩小后的最小反例）：
 
 | 性质 | 反例 | 修法 |
 |---|---|---|
@@ -124,6 +133,11 @@ CI 与本地属性测试一共推翻了 13 处（报告里都是缩小后的最�
 | I18 位置持久化 | `setPosition` 防抖 0.5s 写 `state.json`，切章后立即重开书丢失刚记录的阅读位置 | `setPosition` 和 `collapsedVolumes` 改为原子同步写 `state.json` |
 | #9 UTF-8 BOM | macOS 26 上 `String(contentsOf:encoding: .utf8)` 静默剥离章名开头的 `\u{FEFF}` | 改用 `Data(contentsOf:)` 原始字节校验，确保零字节改写 |
 | I12 Zip Slip | 恶意 ZIP 含 `../evil.txt` 或 `/etc/passwd` 可写到目标目录外 | 校验相对路径段并在解压前验证规范路径前缀 |
+| I23 汉字顶部裁切 | SwiftUI `TextEditor` 首行中文顶部贴边/被上沿裁切 | 改用原生 `NoteTextEditor`（`textContainerInset.height = 10` + `automaticallyAdjustsContentInsets = false`） |
+| I24 笔记跨章 Undo | 切换章节后按 ⌘Z，会把上一章的梗概撤销填进当前章 | 为 `NoteTextEditor` 引入 `documentID`，切文档时清空 `undoManager` 并重置滚动位置 |
+| I25a 人名错字双倍计数 | 3–4 字人名中间字错字（如「林青云」→「林白云」出现 2 次）同时命中首字与末字索引，计数翻倍为 4 而被 `<= 3` 静默丢弃 | 同一位置先查 `byFirst` 未命中再查 `byLast`，每个位置至多计数 1 次 |
+| I25b FlatCounter 溢出 | 超长重复章节中同一 2-gram 若出现 ≥ 65,536 次，`UInt16` 计数回绕会导致重复加入 `hot` | 计数槽升级为 `Int32`（仍稳居 L1 缓存），消除回绕风险 |
+| I30 多弹窗竞态 | 14 个独立 `@Published var showX` + 14 个 `.sheet` 并发触发时 SwiftUI 互相吞掉弹窗 | 合并为单一互斥枚举 `ActiveSheet` + 单个 `.sheet(item:)` |
 
 ## 四、已知限制（不是 bug，记下来）
 

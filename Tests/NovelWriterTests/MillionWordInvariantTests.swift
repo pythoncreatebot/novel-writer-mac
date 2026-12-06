@@ -541,4 +541,279 @@ final class MillionWordInvariantTests: XCTestCase {
         let topY = firstLine.minY + tv.textContainerOrigin.y
         XCTAssertGreaterThanOrEqual(topY, 8, "首行文字顶部距离视图上沿过近（topY=\(topY)），汉字顶部会被裁切")
     }
+
+    // MARK: I24 NoteTextEditor 切文档清空 Undo 栈 + 输入法组字免疫 + 顶部留白
+
+    func testNoteTextEditorUndoIsolationAndIMESafety() {
+        var text = "第一章梗概：黑风城死囚营"
+        var docID = UUID()
+        let host = NSHostingView(rootView: NoteTextEditor(text: Binding(get: { text }, set: { text = $0 }), placeholder: "梗概", documentID: docID).frame(width: 280, height: 140))
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+        win.isReleasedWhenClosed = false
+        win.contentView = host
+        win.orderFrontRegardless()
+        defer { win.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.layoutSubtreeIfNeeded()
+
+        func findNoteTV(_ v: NSView?) -> NoteTextEditor.NoteTextView? {
+            guard let v else { return nil }
+            if let tv = v as? NoteTextEditor.NoteTextView { return tv }
+            for s in v.subviews { if let tv = findNoteTV(s) { return tv } }
+            return nil
+        }
+        guard let tv = findNoteTV(host), let scroll = tv.enclosingScrollView else {
+            XCTFail("未找到 NoteTextEditor"); return
+        }
+        win.makeFirstResponder(tv)
+        // 1. 在文档 A 中编辑以产生 Undo 记录
+        tv.insertText("补充", replacementRange: NSRange(location: (tv.string as NSString).length, length: 0))
+        XCTAssertTrue(text.hasSuffix("补充"))
+        XCTAssertTrue(tv.undoManager?.canUndo == true, "编辑后应有可撤销记录")
+
+        // 2. 模拟输入法组字期间不把拼音写回绑定
+        let beforeIME = text
+        tv.setMarkedText("heifeng", selectedRange: NSRange(location: 7, length: 0), replacementRange: tv.selectedRange())
+        XCTAssertEqual(text, beforeIME, "IME 组字期间不应把未上屏拼音写回绑定")
+        tv.unmarkText()
+
+        // 3. 切换到文档 B：Undo 栈必须清空，⌘Z 绝不能串回文档 A，滚动位置归零
+        let docB = UUID()
+        text = "第二章梗概：青石板路"
+        docID = docB
+        host.rootView = NoteTextEditor(text: Binding(get: { text }, set: { text = $0 }), placeholder: "梗概", documentID: docB).frame(width: 280, height: 140)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.layoutSubtreeIfNeeded()
+
+        XCTAssertEqual(tv.string, "第二章梗概：青石板路")
+        XCTAssertFalse(tv.undoManager?.canUndo ?? true, "切文档后 Undo 栈必须清空，防止 ⌘Z 跨章串改")
+        XCTAssertEqual(scroll.contentView.bounds.origin.y, 0, accuracy: 0.5, "切文档后应滚回顶部保留上边距")
+    }
+
+    // MARK: I25 中间字人名错字不双倍计数（真实反例回归）+ FlatCounter Apriori 口头禅等价性
+
+    func testNameTypoMiddleCharExactCountAndFlatCounterClicheEquivalence() {
+        // I25a：真实反例回归——3~4 字人名中间字写错时，不能同时命中首字索引和末字索引导致计数翻倍被误过滤
+        Prop.forAll("I25a：3-4字人名中间字错字出现 k∈{1,2,3} 次时精确报告 k 处；出现 ≥4 次时不报（防高频词误报）", iterations: 120) { r, _ in
+            let canon = r.pick(["林青云", "沈晚晴", "顾长风", "欧阳清雪"])
+            var chars = Array(canon)
+            let midPos = r.int(1...(chars.count - 2))
+            let subs = Array("白红黑明暗风云山")
+            var sub = r.pick(subs)
+            while sub == chars[midPos] { sub = r.pick(subs) }
+            chars[midPos] = sub
+            let typo = String(chars)
+            let k = r.int(1...4)
+            let text = (0..<k).map { i in "第\(i)句，\(typo)推门走进院子。" }.joined(separator: "\n")
+            let issues = BookCheck.findNameTypos(codexNames: [canon], chapterID: UUID(), chapterTitle: "章", text: text, knownSet: [canon])
+            let match = issues.first { $0.detail.contains("「\(typo)」") }
+            if k <= 3 {
+                guard let m = match else { return "中间字错字「\(typo)」出现 \(k) 次却被漏报（原名「\(canon)」）" }
+                if !m.detail.contains("（\(k) 处）") { return "计数错误：期望（\(k) 处），实际：\(m.detail)" }
+            } else if match != nil {
+                return "出现 \(k) 次（>3）不应再报为偶发错字"
+            }
+            return nil
+        }
+
+        // I25b：FlatCounter Apriori findCliches 与朴素全字典参考实现完全等价
+        func naiveFindCliches(_ text: String, threshold: Int) -> [(String, Int)] {
+            let units = Array(text.utf16)
+            guard units.count >= 400 else { return [] }
+            var counts: [String: Int] = [:]
+            for len in 2...4 {
+                guard units.count >= len else { continue }
+                for i in 0...(units.count - len) {
+                    var ok = true
+                    for k in 0..<len where !PeopleDetector.isHan(units[i + k]) { ok = false; break }
+                    if ok { counts[String(utf16CodeUnits: Array(units[i..<(i + len)]), count: len), default: 0] += 1 }
+                }
+            }
+            let filtered: [(String, Int)] = counts.compactMap { pair in
+                let (k, v) = pair
+                guard v >= threshold, let uk = PeopleDetector.key(k), !BookCheck.clicheStopKeys.contains(uk) else { return nil }
+                if k.utf16.allSatisfy({ BookCheck.fillerUTF16.contains($0) }) { return nil }
+                return (k, v)
+            }
+            let sorted = filtered.sorted { a, b in
+                if a.0.count != b.0.count { return a.0.count > b.0.count }
+                if a.1 != b.1 { return a.1 > b.1 }
+                return a.0 < b.0
+            }
+            var chosen: [(String, Int)] = []
+            for item in sorted {
+                if chosen.contains(where: { $0.0.contains(item.0) && $0.1 >= item.1 - 1 }) { continue }
+                chosen.append(item)
+                if chosen.count >= 5 { break }
+            }
+            return chosen.sorted { a, b in a.1 != b.1 ? a.1 > b.1 : a.0 < b.0 }
+        }
+
+        let pool = ["不禁冷笑", "微微一笑", "摇了摇头", "点了点头", "深吸一口气", "忽然之间", "青石板路", "黑风寨主", "客栈掌柜", "长剑出鞘"]
+        let filler = Array("天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏，。！？\n ")
+        Prop.forAll("I25b：FlatCounter Apriori findCliches 与朴素全字典实现返回完全一致的口头禅列表", iterations: 80, maxSize: 80) { r, size in
+            var pieces: [String] = []
+            let hotCount = r.int(1...4)
+            let hots = (0..<hotCount).map { _ in r.pick(pool) }
+            for _ in 0..<(size + 90) {
+                if r.chance(0.45) { pieces.append(r.pick(hots)) }
+                else { pieces.append(Gen.string(&r, from: filler, len: 2...8)) }
+            }
+            let text = pieces.joined(separator: "，")
+            let threshold = r.int(4...8)
+            let got = BookCheck.findCliches(in: text, excluding: [], threshold: threshold).map { "\($0.0):\($0.1)" }
+            let expected = naiveFindCliches(text, threshold: threshold).map { "\($0.0):\($0.1)" }
+            return diff(got, expected, "threshold=\(threshold)")
+        }
+    }
+
+    // MARK: I26 并行 ZIP 打包与串行逐字节一致 + 单遍并行 stat 指纹敏感性
+
+    func testParallelZipPackByteIdenticalAndFingerprintSensitivity() throws {
+        try Prop.forAll("I26：多核并行 Backup.packFolder 与串行 ZipWriter 逐字节一致；指纹忽略 history/ 且对任意改动敏感", iterations: 25, maxSize: 80) { r, size in
+            let dir = TempBook.folder()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let chDir = dir.appendingPathComponent("chapters", isDirectory: true)
+            let histDir = dir.appendingPathComponent("history", isDirectory: true)
+            try FileManager.default.createDirectory(at: chDir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: histDir, withIntermediateDirectories: true)
+            try Data("{\"title\":\"测试\"}".utf8).write(to: dir.appendingPathComponent("book.json"))
+
+            // 刻意覆盖 ≥ 64 文件以触发 scanBookFiles 的并发 stat 分支
+            let fileCount = r.chance(0.35) ? 70 : r.int(2...max(2, min(20, size)))
+            for i in 0..<fileCount {
+                let body = String(repeating: "风雪夜归人\(i)。", count: r.int(1...12))
+                try Data(body.utf8).write(to: chDir.appendingPathComponent(String(format: "c%03d.txt", i)))
+            }
+            try Data("历史不该进备份".utf8).write(to: histDir.appendingPathComponent("1000.txt"))
+
+            let parallelZip = try Backup.packFolder(dir)
+            // 串行参考构造
+            var serial = ZipWriter()
+            for rel in Backup.collectBookFiles(dir) {
+                serial.add(rel, try Data(contentsOf: dir.appendingPathComponent(rel)), compress: true)
+            }
+            let serialZip = serial.finish()
+            if parallelZip != serialZip { return "并行 packFolder 与串行 ZipWriter 字节不一致（files=\(fileCount)）" }
+
+            // 指纹确定性 + 忽略 history/ + 捕获单字节改动
+            let fp1 = Backup.fingerprint(dir)
+            let fp2 = Backup.fingerprint(dir)
+            if fp1 != fp2 { return "fingerprint 非确定性" }
+            try Data("历史新增文件".utf8).write(to: histDir.appendingPathComponent("2000.txt"))
+            if Backup.fingerprint(dir) != fp1 { return "history/ 变动不应改变备份指纹" }
+
+            let target = chDir.appendingPathComponent("c000.txt")
+            try Data("改动了1字节!".utf8).write(to: target)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(3)], ofItemAtPath: target.path)
+            if Backup.fingerprint(dir) == fp1 { return "修改正文文件后指纹未变化" }
+            return nil
+        }
+    }
+
+    // MARK: I27 章节元数据防抖落盘、尾空格保留、O(1) 存稿汇总与批量删卷守恒
+
+    func testChapterMetaTrailingSpaceBufferedSummaryAndBatchVolumeDelete() throws {
+        try Prop.forAll("I27：setChapterMeta 保留输入中尾空格且 drainIO 后可重开；O(1) bufferedSummary 与线性过滤恒等；批量删卷不丢章", iterations: 40, maxSize: 12) { r, size in
+            let v1Chs = (1...max(2, size / 2)).map { ("第\($0)章", String(repeating: "字", count: $0 * 50)) }
+            let v2Chs = (1...max(2, size / 2)).map { ("续\($0)章", String(repeating: "文", count: $0 * 40)) }
+            let (store, f) = try TempBook.store([("第一卷", v1Chs), ("第二卷", v2Chs)])
+            defer { try? FileManager.default.removeItem(at: f) }
+
+            let targetID = store.allChapters[0].id
+            store.setChapterMeta(targetID, storyTime: "第三天 ", storyPlace: "黑风城 ", pov: "   ")
+            guard let meta = store.chapter(targetID) else { return "章不存在" }
+            if meta.storyTime != "第三天 " || meta.storyPlace != "黑风城 " || meta.pov != nil {
+                return "setChapterMeta 规范化错误：time=\(String(describing: meta.storyTime)) place=\(String(describing: meta.storyPlace)) pov=\(String(describing: meta.pov))"
+            }
+
+            // 随机切换状态，校验 O(1) bufferedSummary == 线性过滤
+            for ch in store.allChapters {
+                store.setStatus(ch.id, r.pick(ChapterStatus.allCases))
+            }
+            @MainActor func checkBuffered() -> String? {
+                let linear = store.manifest.volumes.flatMap(\.chapters).filter { $0.status == .buffered }
+                let expWords = linear.reduce(0) { $0 + (store.stats.counts[$1.id] ?? 0) }
+                let got = store.bufferedSummary
+                if got.chapters != linear.count || got.words != expWords {
+                    return "bufferedSummary 不一致：got=\(got) exp=(\(linear.count), \(expWords))"
+                }
+                return nil
+            }
+            if let e = checkBuffered() { return e }
+
+            // 批量删整卷：回收站应收到全部章节，bufferedSummary 同步更新
+            let delVol = store.manifest.volumes[1]
+            let delIDs = Set(delVol.chapters.map(\.id))
+            store.deleteVolume(delVol.id)
+            if let e = checkBuffered() { return e }
+            let trashedIDs = Set(store.trash.map(\.chapter.id))
+            if !delIDs.isSubset(of: trashedIDs) { return "deleteVolume 后有章节未进回收站" }
+
+            // drainIO 后重开，防抖的 setChapterMeta 必须完整落盘
+            store.drainIO()
+            let reopened = BookStore(folder: f, defaultTitle: "x")
+            if reopened.chapter(targetID)?.storyTime != "第三天 " || reopened.chapter(targetID)?.storyPlace != "黑风城 " {
+                return "drainIO 后重开丢失防抖保存的 chapterMeta"
+            }
+            return nil
+        }
+    }
+
+    // MARK: I28 ForeshadowGrouping O(F) 索引与逐章线性过滤完全等价
+
+    func testForeshadowGroupingLinearEquivalence() {
+        Prop.forAll("I28：O(F) ForeshadowGrouping.build 与逐章线性 filter 结果完全一致", iterations: 100, maxSize: 30) { r, size in
+            let chIDs = (0..<r.int(1...10)).map { _ in UUID() }
+            var codex: [CodexEntry] = []
+            for i in 0..<r.int(1...max(1, size)) {
+                let kind: CodexKind = r.chance(0.7) ? .foreshadow : r.pick([.character, .place, .faction, .other])
+                var e = CodexEntry(kind: kind, name: "伏笔\(i)")
+                if r.chance(0.8) { e.plantedChapter = r.pick(chIDs) }
+                if r.chance(0.6) { e.progressChapters = (0..<r.int(1...3)).map { _ in r.pick(chIDs) } }
+                if r.chance(0.5) { e.resolvedChapter = r.pick(chIDs); e.resolved = true }
+                codex.append(e)
+            }
+            let grouped = ForeshadowGrouping.build(from: codex)
+            let fOnly = codex.filter { $0.kind == .foreshadow }
+            for cid in chIDs {
+                let expP = fOnly.filter { $0.plantedChapter == cid }.map(\.id)
+                let expProg = fOnly.flatMap { e in (e.progressChapters ?? []).filter { $0 == cid }.map { _ in e.id } }
+                let expR = fOnly.filter { $0.resolvedChapter == cid }.map(\.id)
+                if (grouped.planted[cid] ?? []).map(\.id) != expP { return "planted 不一致" }
+                if (grouped.progressed[cid] ?? []).map(\.id) != expProg { return "progressed 不一致" }
+                if (grouped.resolved[cid] ?? []).map(\.id) != expR { return "resolved 不一致" }
+            }
+            return nil
+        }
+    }
+
+    // MARK: I29 纯 UTF-8 memmem 搜索与上下文切分在代理对表情/边界处与正则参考完全等价
+
+    func testPureUTF8MemmemSearchAndContextWithEmojiAndBoundaries() throws {
+        let tokens = ["沈砚", "林晚晴", "🔥", "🗡️", "🐉", "📜", "\n", "。", "，", "123", "A"]
+        try Prop.forAll("I29：纯 UTF-8 memmem + utf16Length + utf8Context 在含 4 字节 Emoji 代理对与起止边界的文本上与正则完全一致", iterations: 80, maxSize: 30) { r, size in
+            let body = (0..<(size + 5)).map { _ in r.pick(tokens) }.joined()
+            let (store, f) = try TempBook.store([("卷", [("第一章", body)])])
+            defer { try? FileManager.default.removeItem(at: f) }
+            let q = r.pick(["沈砚", "🔥", "🐉", "123", "。"])
+            let fast = store.search(q, regex: false, limit: 500)
+            let ref = store.search(NSRegularExpression.escapedPattern(for: q), regex: true, limit: 500)
+            if let d = diff(fast.map(\.range), ref.map(\.range), "Emoji/边界搜索「\(q)」") { return d }
+            for h in fast {
+                if h.context.contains("\n") { return "utf8Context 包含未替换的换行符" }
+                if !h.context.contains(q) { return "utf8Context 未包含命中词「\(q)」：\(h.context)" }
+            }
+            return nil
+        }
+    }
+
+    // MARK: I30 弹窗互斥状态完备性 + 排版面板宽度适配
+
+    func testActiveSheetMutualExclusionAndFormatPanelGeometry() {
+        let all: [ActiveSheet] = [.search, .history, .trash, .export, .newBook, .renameBook, .importBook, .cleanup, .renumber, .bookCheck, .welcome, .quickSwitcher, .bookshelf, .relationGraph]
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count, "ActiveSheet 标识必须唯一")
+        let need = NSHostingView(rootView: FormatControls().padding(16).fixedSize()).fittingSize.width
+        XCTAssertLessThanOrEqual(need, FormatControls.panelWidth + 0.5, "排版面板内容宽度 \(need) 超出 panelWidth \(FormatControls.panelWidth)")
+    }
 }
