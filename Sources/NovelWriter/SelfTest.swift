@@ -137,6 +137,20 @@ enum SelfTest {
         check("设定库打开指定条目", store.notes.revealEntryID == nil)
         await shot("03b-设定库条目出场")
 
+        // 5b. 自动识别人物：第二章写进几个新人物，设定库里应列出来（沈砚已有条目，不再提示）
+        let cast = "\n顾长风推门进来，林晚晴抬起头。“你来了。”林晚晴说。顾长风点点头：“欧阳青的人到了城南。”林晚晴皱眉道：“这么快？”顾长风笑道：“比我们想的快。”沈砚没有说话。"
+        store.writeChapter(secondID, store.readChapter(secondID) + cast)
+        store.people.activate()
+        store.people.refresh()
+        await store.people.waitUntilIdle()
+        let pendingNames = PeopleScanner.pending(store.people.candidates, codex: store.notes.data.codex,
+                                                 ignored: store.notes.data.ignoredNames ?? []).map(\.name)
+        check("自动识别人物", pendingNames.contains("顾长风") && pendingNames.contains("林晚晴") && !pendingNames.contains("沈砚"),
+              pendingNames.joined(separator: "、"))
+        store.people.revealToken += 1
+        await sleep(1.2)
+        await shot("03c-自动识别人物")
+
         // 6. 历史版本
         store.flushHandler?()
         store.snapshot(firstID, store.readChapter(firstID) + "（历史版本测试）")
