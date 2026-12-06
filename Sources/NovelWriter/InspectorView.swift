@@ -77,13 +77,21 @@ private struct CodexPanel: View {
                 .help("本章正文里出现过的人物、地点、伏笔")
                 ForEach(CodexKind.allCases) { k in
                     Button { kind = k; inChapter = false; selected = nil } label: {
-                        Label(k == .character && pendingCount > 0 ? "\(k.label) ·\(pendingCount)" : k.label, systemImage: k.symbol)
-                            .labelStyle(.titleOnly)
+                        HStack(spacing: 2) {
+                            Text(k.label)
+                            if k == .character && pendingCount > 0 {
+                                Text("\(pendingCount)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1)
+                        .fixedSize()
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(!inChapter && kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("\(k.label)（\(notes.data.codex.filter { $0.kind == k }.count) 条）")
+                    .help(k == .character && pendingCount > 0
+                          ? "人物（\(notes.data.codex.filter { $0.kind == k }.count) 条，另有 \(pendingCount) 个正文里识别出的名字待确认）"
+                          : "\(k.label)（\(notes.data.codex.filter { $0.kind == k }.count) 条）")
                 }
                 Spacer()
                 Button { add() } label: { Image(systemName: "plus") }

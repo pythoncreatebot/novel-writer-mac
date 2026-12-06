@@ -323,8 +323,9 @@ final class PeopleIndex: @unchecked Sendable {
     private(set) var lastRescanned = 0
 
     static func stamp(_ url: URL) -> Stamp {
-        let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-        return Stamp(modified: v?.contentModificationDate, size: v?.fileSize)
+        // 不用 URL.resourceValues：同一个 URL 对象会缓存旧值
+        let a = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return Stamp(modified: a?[.modificationDate] as? Date, size: (a?[.size] as? NSNumber)?.intValue)
     }
 
     typealias Chapter = (id: UUID, title: String, stamp: Stamp?, load: () -> String)

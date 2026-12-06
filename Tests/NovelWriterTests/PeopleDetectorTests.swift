@@ -148,7 +148,7 @@ final class PeopleDetectorTests: XCTestCase {
     }
 
     func testOldNotesStillDecode() throws {
-        let old = #"{"outline":"","synopses":{},"codex":[{"id":"8C1D2A54-0D7B-4C1B-9F1E-2B1C6F0B7A11","kind":"character","name":"沈砚","detail":"","resolved":false}]}"#
+        let old = #"{"outline":"","synopses":[],"codex":[{"id":"8C1D2A54-0D7B-4C1B-9F1E-2B1C6F0B7A11","kind":"character","name":"沈砚","detail":"","resolved":false}]}"#
         let n = try JSONDecoder.app.decode(BookNotes.self, from: Data(old.utf8))
         XCTAssertNil(n.ignoredNames)
         var m = n
