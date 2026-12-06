@@ -427,15 +427,22 @@ final class BookStore: ObservableObject {
         let template = regex ? replacement : NSRegularExpression.escapedTemplate(for: replacement)
         var total = 0
         var touchedCurrent = false
-        for ch in allChapters where onlyChapter == nil || onlyChapter == ch.id {
-            let text = readChapter(ch.id)
+        let targets = allChapters.filter { onlyChapter == nil || onlyChapter == $0.id }
+        // 一次读完所有章节（排在已提交的写入之后），写盘和留历史版本都排进后台队列：
+        // 以前每章读、写都要等磁盘，界面要卡到最后一章写完
+        let urls = targets.map { chapterURL($0.id) }
+        let texts: [String] = io.sync {
+            urls.map { url in (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        }
+        for (ch, text) in zip(targets, texts) {
             let range = NSRange(location: 0, length: (text as NSString).length)
             let n = re.numberOfMatches(in: text, range: range)
             guard n > 0 else { continue }
             snapshot(ch.id, text)
             let newText = re.stringByReplacingMatches(in: text, range: range, withTemplate: template)
             let url = chapterURL(ch.id)
-            io.sync { try? Data(newText.utf8).write(to: url, options: .atomic) }
+            // 之后的读取都会排在这次写入之后，读到的一定是替换后的内容
+            io.async { try? Data(newText.utf8).write(to: url, options: .atomic) }
             stats.setCount(ch.id, WordCounter.count(newText), countTowardToday: false)
             total += n
             if ch.id == selectedChapterID { touchedCurrent = true }
