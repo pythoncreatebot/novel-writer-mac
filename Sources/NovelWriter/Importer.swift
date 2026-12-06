@@ -245,13 +245,15 @@ enum Importer {
 
     static func textLines(_ s: String) -> [SourceLine] {
         let lines = splitLines(s).map { SourceLine(text: $0) }
-        // Markdown 标题：# 第一卷 / ## 第一章
+        // Markdown 标题：# 第一卷 / ## 第一章。# 后面必须有空格（CommonMark 的规定），
+        // 否则 TXT 里“#话题#”这类段落会被当成标题、开头的 # 被吃掉
         return lines.map { l in
             // 绝大多数行不以 # 开头：先看第一个非空格字符，免得每行都复制一遍
             guard let first = l.text.unicodeScalars.first(where: { !CharacterSet.whitespaces.contains($0) }), first == "#" else { return l }
             let t = l.text.trimmingCharacters(in: .whitespaces)
             guard t.hasPrefix("#") else { return l }
             let level = t.prefix { $0 == "#" }.count
+            guard let after = t.dropFirst(level).first, after == " " || after == "\t" || after == "\u{3000}" else { return l }
             let rest = t.dropFirst(level).trimmingCharacters(in: .whitespaces)
             guard level <= 6, !rest.isEmpty else { return l }
             return SourceLine(text: rest, headingLevel: level)
