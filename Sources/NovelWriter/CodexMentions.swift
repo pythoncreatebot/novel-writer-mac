@@ -34,9 +34,9 @@ enum CodexMentions {
         return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
     }
 
-    /// 文本里是否出现任一名字（“本章”筛选用）
+    /// 文本里是否出现任一名字（“本章”筛选用）。和出场统计一样不分英文大小写。
     static func appears(_ e: CodexEntry, in text: String) -> Bool {
-        names(of: e).contains { text.contains($0) }
+        names(of: e).contains { text.range(of: $0, options: .caseInsensitive) != nil }
     }
 
     static func find(names: [String], in chapters: [ChapterSource]) -> [CodexMention] {

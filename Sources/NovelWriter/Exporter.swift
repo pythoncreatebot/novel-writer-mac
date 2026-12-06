@@ -88,8 +88,14 @@ enum Exporter {
         let width = max(3, String(all.count).count)
         for (n, ch) in all.enumerated() {
             let num = String(repeating: "0", count: max(0, width - String(n + 1).count)) + String(n + 1)
-            let name = (num + " " + ch.title)
-                .replacingOccurrences(of: "/", with: "／").replacingOccurrences(of: ":", with: "：")
+            // 文件名：/ 和 : 换成全角；去掉控制字符和 U+FFFE/U+FFFF（APFS 不收）；
+            // 最长 255 字节（UTF-8），章名太长时截短，留出序号和 .txt 的位置
+            var title = String(String.UnicodeScalarView(ch.title.unicodeScalars.filter {
+                $0.value >= 0x20 && $0.value != 0x7F && $0.value != 0xFFFE && $0.value != 0xFFFF
+            }))
+            title = title.replacingOccurrences(of: "/", with: "／").replacingOccurrences(of: ":", with: "：")
+            while title.utf8.count > 200 { title.removeLast() }
+            let name = num + " " + title
             try Data(webChapter(ch).utf8).write(to: dir.appendingPathComponent(name + ".txt"), options: .atomic)
         }
         return dir
@@ -129,21 +135,22 @@ enum Exporter {
     // MARK: DOCX
 
     static func xmlEscape(_ s: String) -> String {
-        var r = ""
-        r.reserveCapacity(s.count)
-        for c in s {
-            switch c {
-            case "&": r += "&amp;"
-            case "<": r += "&lt;"
-            case ">": r += "&gt;"
-            case "\"": r += "&quot;"
+        var r = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            switch u {
+            case "&": r.append(contentsOf: "&amp;".unicodeScalars)
+            case "<": r.append(contentsOf: "&lt;".unicodeScalars)
+            case ">": r.append(contentsOf: "&gt;".unicodeScalars)
+            case "\"": r.append(contentsOf: "&quot;".unicodeScalars)
             default:
-                // 去掉 XML 不允许的控制字符
-                if let a = c.asciiValue, a < 0x20, a != 0x09 { continue }
-                r.append(c)
+                // 去掉 XML 1.0 不允许的字符：控制字符（制表符除外；换行在标题、段落里本来就不该有）和 U+FFFE/U+FFFF
+                let v = u.value
+                if v < 0x20 && v != 0x09 { continue }
+                if v == 0xFFFE || v == 0xFFFF { continue }
+                r.append(u)
             }
         }
-        return r
+        return String(r)
     }
 
     static func docx(_ book: ExportBook) -> Data {
@@ -498,6 +505,8 @@ extension Exporter {
 
     /// 按顺序给每个书签条目（卷名或章名）找所在页：heads[i] 是第 i 页开头几行（已归一化），第 0 页是扉页。
     /// 返回每个条目的页号，找不到为 nil。
+    /// 卷名后紧跟的第一章和卷名同页，所以找到卷名后下一项从同一页找；找到章名后下一项从下一页找，
+    /// 否则重名的章（两个“番外”）或互为前缀的章名（“第一章 上”“第一章”）会指到同一页。
     static func outlinePages(heads: [[String]], entries: [(title: String, isVolume: Bool)]) -> [Int?] {
         var cursor = 1
         return entries.map { e in
@@ -506,7 +515,7 @@ extension Exporter {
             var i = cursor
             while i < heads.count {
                 if heads[i].contains(where: { $0 == t || $0.hasPrefix(t) }) {
-                    cursor = i
+                    cursor = e.isVolume ? i : i + 1
                     return i
                 }
                 i += 1

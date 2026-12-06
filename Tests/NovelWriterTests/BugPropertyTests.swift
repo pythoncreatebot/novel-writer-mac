@@ -243,18 +243,41 @@ final class BugPropertyTests: XCTestCase {
         }
     }
 
+    /// 保存往返不丢字：设定库、大纲、梗概、卷章名里有表情、BOM、控制字符也原样读回
+    func testNotesAndManifestJSONRoundTrip() throws {
+        try Prop.forAll("notes.json、book.json 写出再读回，所有文字原样（保存往返）") { r, _ in
+            var notes = BookNotes()
+            notes.outline = Gen.text(&r, lines: 3, maxLen: 10, exotic: 0.3)
+            notes.synopses = [UUID(): Gen.line(&r, maxLen: 8, exotic: 0.3)]
+            var e = CodexEntry(kind: .character, name: Gen.line(&r, maxLen: 6, exotic: 0.3))
+            e.detail = Gen.line(&r, maxLen: 10, exotic: 0.3)
+            e.aliases = Gen.line(&r, maxLen: 4, exotic: 0.3)
+            notes.codex = [e]
+            let n2 = try JSONDecoder.app.decode(BookNotes.self, from: JSONEncoder.app.encode(notes))
+            if let d = diff(n2.codex, notes.codex, "设定条目") { return d }
+            if let d = diff(n2.outline, notes.outline, "大纲") { return d }
+            if let d = diff(n2.synopses, notes.synopses, "梗概") { return d }
+            let m = BookManifest(title: Gen.line(&r, maxLen: 6, exotic: 0.3),
+                                 volumes: [Volume(title: Gen.line(&r, maxLen: 6, exotic: 0.3),
+                                                  chapters: [ChapterMeta(title: Gen.line(&r, maxLen: 6, exotic: 0.3))])])
+            let m2 = try JSONDecoder.app.decode(BookManifest.self, from: JSONEncoder.app.encode(m))
+            if let d = diff(m2.title, m.title, "书名") { return d }
+            return diff(m2.volumes, m.volumes, "卷章")
+        }
+    }
+
     /// 后加的字段必须是可选的：缺了这些字段的旧文件照样能读，多出不认识字段的新文件也能读
     func testOldAndNewerJSONStillDecode() throws {
         try Prop.forAll("缺少后加字段（别名、伏笔章节、作者、写作时长）的旧 JSON 能读；多出未知字段的新 JSON 也能读（#16 等）") { r, _ in
-            var e = CodexEntry(kind: r.pick(CodexKind.allCases), name: Gen.line(&r, maxLen: 6))
-            e.detail = Gen.line(&r, maxLen: 10)
-            e.aliases = r.chance(0.5) ? Gen.line(&r, maxLen: 4) : nil
+            var e = CodexEntry(kind: r.pick(CodexKind.allCases), name: Gen.line(&r, maxLen: 6, exotic: 0))
+            e.detail = Gen.line(&r, maxLen: 10, exotic: 0)
+            e.aliases = r.chance(0.5) ? Gen.line(&r, maxLen: 4, exotic: 0) : nil
             e.resolved = r.chance(0.5)
             e.plantedChapter = r.chance(0.5) ? UUID() : nil
             e.resolvedChapter = r.chance(0.5) ? UUID() : nil
             var notes = BookNotes()
-            notes.outline = Gen.text(&r, lines: 3, maxLen: 10)
-            notes.synopses = [UUID(): Gen.line(&r, maxLen: 8)]
+            notes.outline = Gen.text(&r, lines: 3, maxLen: 10, exotic: 0)
+            notes.synopses = [UUID(): Gen.line(&r, maxLen: 8, exotic: 0)]
             notes.codex = [e]
             func strip(_ data: Data, _ path: [String], _ keys: [String]) throws -> Data {
                 var obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]

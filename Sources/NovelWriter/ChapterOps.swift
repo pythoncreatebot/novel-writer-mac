@@ -38,6 +38,12 @@ extension BookStore {
     func splitChapter(_ id: UUID, at location: Int) -> UUID? {
         flushHandler?()
         let text = readChapter(id) as NSString
+        // 光标若落在表情（代理对）或组合字符中间，挪到这个字的开头，免得切出半个字变成乱码
+        var location = location
+        if location > 0, location < text.length {
+            let r = text.rangeOfComposedCharacterSequence(at: location)
+            if r.location != location { location = r.location > 0 ? r.location : NSMaxRange(r) }
+        }
         guard location > 0, location < text.length,
               let vi = volumeIndex(containing: id),
               let ci = manifest.volumes[vi].chapters.firstIndex(where: { $0.id == id }) else { return nil }

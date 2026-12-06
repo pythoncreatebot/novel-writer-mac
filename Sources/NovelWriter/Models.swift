@@ -157,18 +157,25 @@ enum ChineseNumber {
                                    "壹": 1, "贰": 2, "叁": 3, "肆": 4, "伍": 5, "陆": 6, "柒": 7, "捌": 8, "玖": 9]
         let u: [Character: Int] = ["十": 10, "拾": 10, "百": 100, "佰": 100, "千": 1000, "仟": 1000]
         guard !s.isEmpty else { return nil }
-        var total = 0, section = 0, num = 0
+        var yi = 0, wan = 0, section = 0, num = 0
         for c in s {
             if let v = d[c] { num = v }
             else if let v = u[c] { section += (num == 0 ? 1 : num) * v; num = 0 }
-            else if c == "万" { total += (section + num) * 10000; section = 0; num = 0 }
+            else if c == "万" { wan += (section + num) * 10000; section = 0; num = 0 }
+            else if c == "亿" { yi += (wan + section + num) * 100_000_000; wan = 0; section = 0; num = 0 }
             else { return nil }
         }
-        return total + section + num
+        return yi + wan + section + num
     }
 
     static func from(_ n: Int) -> String {
         guard n > 0 else { return digits[0] }
+        if n >= 100_000_000 {
+            let high = n / 100_000_000, low = n % 100_000_000
+            var s = from(high) + "亿"
+            if low > 0 { s += (low < 10_000_000 ? "零" : "") + from(low) }
+            return s
+        }
         if n >= 10000 {
             let high = n / 10000, low = n % 10000
             var s = from(high) + "万"

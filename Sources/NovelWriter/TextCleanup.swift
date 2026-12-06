@@ -15,8 +15,9 @@ enum TextCleanup {
     private static let cjk = "\\p{Han}"
     private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 
-    private static let ellipsis = re("\\.{3,}|。{3,}|…+|·{3,}|．{3,}")
-    private static let dash = re("-{2,}|—+|―+|－{2,}")
+    // 相邻的几段（“...。。。”“--——”）合成一个，否则整理两次结果不同
+    private static let ellipsis = re("(?:\\.{3,}|。{3,}|…+|·{3,}|．{3,})+")
+    private static let dash = re("(?:-{2,}|—+|―+|－{2,})+")
     private static let spaceBetweenCJK = re("(?<=[\\p{Han}，。！？；：、“”…—])[ \\t\\u3000]+(?=[\\p{Han}，。！？；：、“”…—])")
     private static let halfPunct = re("(?<=[\\p{Han}”’）》])\\s*([,;:!?])")
     private static let halfPeriod = re("(?<=\\p{Han})\\.(?=$|[\\p{Han}“”\"])")
@@ -34,6 +35,15 @@ enum TextCleanup {
                 l = replace(ellipsis, in: l, with: "……")
                 l = replace(dash, in: l, with: "——")
             }
+            // 先换引号再改标点：否则 他说"好"! 第一次留下半角 !，第二次才改成全角
+            if o.quotes && l.contains("\"") {
+                var open = true
+                l = String(l.map { c -> Character in
+                    guard c == "\"" else { return c }
+                    defer { open.toggle() }
+                    return open ? "“" : "”"
+                })
+            }
             if o.punctuation {
                 let ns = NSMutableString(string: l)
                 for m in halfPunct.matches(in: l, range: NSRange(location: 0, length: ns.length)).reversed() {
@@ -42,14 +52,6 @@ enum TextCleanup {
                     ns.replaceCharacters(in: m.range, with: full)
                 }
                 l = replace(halfPeriod, in: ns as String, with: "。")
-            }
-            if o.quotes && l.contains("\"") {
-                var open = true
-                l = String(l.map { c -> Character in
-                    guard c == "\"" else { return c }
-                    defer { open.toggle() }
-                    return open ? "“" : "”"
-                })
             }
             if o.cjkSpaces { l = replace(spaceBetweenCJK, in: l, with: "") }
             return l
