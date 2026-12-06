@@ -93,6 +93,7 @@ PROPERTY_SEED=12345 swift test --filter BugPropertyTests     # 换一批随机�
 | I32 | 全书联动改名 `renameEntity` 同步替换正文、设定库、`[[互链]]`、总纲/卷纲/梗概、关系备注；`dryRun` 精确预估，改前正文必留快照且总字数守恒 | 随机 ✅ |
 | I33 | 防吃书体检：已故/退场角色在其演变事件后的章节出现 ≥2 次必告警并精确定位，活跃角色永不误报；超 30 章未收伏笔必告警、已收伏笔永不误报 | 随机 ✅ |
 | I34 | 灵感碎片箱 `StoryScrap` 置顶排序、增删改持久化完整，且缺 `scraps` 字段的旧版 `notes.json` 100% 向后兼容 | 随机 ✅ |
+| I35 | macOS 原生弹簧动效 `Motion.resolve` 在 `reduceMotion == true` 时恒降级为 `nil`；滑动胶囊 `SubTabBar`、悬浮玻璃 `StatusBar` 与 `FormatControls` 渲染与几何安全 | 断言 + 几何测试 ✅ |
 | M1–M6 | 书稿状态机（见下） | 模型 ✅ |
 
 ### 状态机模型检查（M1–M6）

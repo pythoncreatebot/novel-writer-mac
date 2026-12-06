@@ -956,4 +956,35 @@ final class MillionWordInvariantTests: XCTestCase {
             return reopened.scraps.isEmpty && reopened.data.scraps == nil ? nil : "清空灵感箱后 scraps 应归 nil"
         }
     }
+
+    // MARK: I35 macOS 原生材质、弹簧动效无障碍降级与核心浮窗/卡片渲染安全
+
+    func testMotionReduceMotionComplianceAndNativeChromeRender() throws {
+        // 1. 严格遵守系统「减弱动态效果」：reduceMotion == true 时所有动效曲线必须降级为 nil
+        XCTAssertNotNil(Motion.resolve(Motion.snappy, reduceMotion: false))
+        XCTAssertNotNil(Motion.resolve(Motion.smooth, reduceMotion: false))
+        XCTAssertNotNil(Motion.resolve(Motion.graph, reduceMotion: false))
+        XCTAssertNil(Motion.resolve(Motion.snappy, reduceMotion: true))
+        XCTAssertNil(Motion.resolve(Motion.smooth, reduceMotion: true))
+        XCTAssertNil(Motion.resolve(Motion.graph, reduceMotion: true))
+
+        // 2. 滑动胶囊 SubTabBar、悬浮玻璃 StatusBar、排版面板渲染与几何安全
+        var tab = 0
+        let tabHost = NSHostingView(rootView: SubTabBar(items: [(0, "本章"), (1, "卷纲"), (2, "总纲"), (3, "伏笔"), (4, "灵感")],
+                                                        selection: Binding(get: { tab }, set: { tab = $0 })).frame(width: 280))
+        XCTAssertGreaterThan(tabHost.fittingSize.width, 0)
+        XCTAssertLessThanOrEqual(tabHost.fittingSize.width, 280.5)
+
+        let fmtNeed = NSHostingView(rootView: FormatControls().padding(16).fixedSize()).fittingSize.width
+        XCTAssertLessThanOrEqual(fmtNeed, FormatControls.panelWidth + 0.5)
+
+        let (store, f) = try TempBook.store([("第一卷", [("第一章", "风雪夜归人。")])])
+        defer { try? FileManager.default.removeItem(at: f) }
+        var showSprint = false
+        let statusHost = NSHostingView(rootView: StatusBar(stats: store.stats, sprint: WritingSprint(), speech: SpeechProofreader(),
+                                                           buffered: (1, 2000), theme: .paper,
+                                                           showSprint: Binding(get: { showSprint }, set: { showSprint = $0 })))
+        XCTAssertGreaterThan(statusHost.fittingSize.width, 100)
+        XCTAssertLessThan(statusHost.fittingSize.height, 44)
+    }
 }

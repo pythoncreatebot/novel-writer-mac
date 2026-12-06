@@ -9,20 +9,24 @@ struct InspectorView: View {
     var onRenameEntity: (String) -> Void = { _ in }
     var onInsertText: (String) -> Void = { _ in }
     @AppStorage(Pref.inspectorTab) private var tab = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("", selection: $tab) { Text("设定库").tag(0); Text("大纲").tag(1); Text("关系图").tag(2); Text("统计").tag(3) }
                 .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.vertical, 8)
             Divider()
-            switch tab {
-            case 0: CodexPanel(store: store, notes: notes, people: store.people, onRenameEntity: onRenameEntity)
-            case 1: OutlinePanel(store: store, notes: notes, onOpenStoryBoard: onOpenStoryBoard, onInsertText: onInsertText)
-            case 2: RelationInspectorPanel(store: store, notes: notes, onExpand: onExpandGraph)
-            default: StatsPanel(store: store, stats: store.stats)
+            Group {
+                switch tab {
+                case 0: CodexPanel(store: store, notes: notes, people: store.people, onRenameEntity: onRenameEntity)
+                case 1: OutlinePanel(store: store, notes: notes, onOpenStoryBoard: onOpenStoryBoard, onInsertText: onInsertText)
+                case 2: RelationInspectorPanel(store: store, notes: notes, onExpand: onExpandGraph)
+                default: StatsPanel(store: store, stats: store.stats)
+                }
             }
+            .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: tab)
         }
-        .frame(minWidth: 276, idealWidth: 316, maxWidth: 440).background(.background)
+        .frame(minWidth: 276, idealWidth: 316, maxWidth: 440)
     }
 }
 
@@ -41,6 +45,8 @@ private struct CodexPanel: View {
     @State private var selected: UUID?
     @State private var inChapter = false
     @State private var chapterText = ""
+    @Namespace private var codexPillNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var allTags: [String] { Set(notes.data.codex.filter { inChapter || $0.kind == kind }.flatMap { $0.tags ?? [] }.filter { !$0.isEmpty }).sorted() }
     private var filtered: [CodexEntry] {
@@ -78,7 +84,12 @@ private struct CodexPanel: View {
                 }
             }
             if let id = selected, notes.data.codex.contains(where: { $0.id == id }) {
-                CodexEditor(store: store, notes: notes, entry: entryBinding(id), onRenameEntity: onRenameEntity, openEntry: { selected = $0 }) { selected = nil }
+                CodexEditor(store: store, notes: notes, entry: entryBinding(id), onRenameEntity: onRenameEntity, openEntry: { id in
+                    withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) { selected = id }
+                }) {
+                    withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) { selected = nil }
+                }
+                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
             } else if filtered.isEmpty && !showPeople {
                 Spacer()
                 VStack(spacing: 8) {
@@ -109,10 +120,16 @@ private struct CodexPanel: View {
     }
 
     private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), action) } label: {
             Text(title).font(.callout.weight(active ? .medium : .regular)).foregroundStyle(active ? Color.accentColor : Color.secondary)
                 .lineLimit(1).fixedSize().padding(.horizontal, 7).padding(.vertical, 3)
-                .background(active ? Color.accentColor.opacity(0.14) : .clear, in: Capsule())
+                .background {
+                    if active {
+                        Capsule().fill(Color.accentColor.opacity(0.15))
+                            .matchedGeometryEffect(id: "codex-pill", in: codexPillNS)
+                    }
+                }
+                .contentShape(Capsule())
         }.buttonStyle(.plain)
     }
     private func tagChip(_ tag: String?, _ title: String) -> some View {
@@ -167,7 +184,7 @@ private struct CodexPanel: View {
     }
 
     private func entryRow(_ e: CodexEntry) -> some View {
-        Button { selected = e.id } label: {
+        Button { withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) { selected = e.id } } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Text(e.name.isEmpty ? "（未命名）" : e.name).font(.body.weight(.medium))
@@ -608,6 +625,8 @@ private struct StatsPanel: View {
     @ObservedObject var store: BookStore
     @ObservedObject var stats: StatsStore
     @AppStorage(Pref.dailyGoal) private var goal = 3000
+    @State private var hoveredDay: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let days14 = stats.recentDays(14), days90 = stats.recentDays(91), maxV = max(goal, days14.map(\.1).max() ?? 1, 1), buf = store.bufferedSummary
@@ -629,11 +648,18 @@ private struct StatsPanel: View {
                 Text("近 14 天").font(.headline).padding(.top, 4)
                 HStack(alignment: .bottom, spacing: 4) {
                     ForEach(days14, id: \.0) { d in
+                        let hov = hoveredDay == d.0
                         VStack(spacing: 2) {
-                            RoundedRectangle(cornerRadius: 2).fill(d.1 >= goal ? Color.green.opacity(0.7) : Color.accentColor.opacity(0.55))
-                                .frame(height: max(2, CGFloat(max(0, d.1)) / CGFloat(maxV) * 80))
-                            Text(String(d.0.suffix(2))).font(.system(size: 9)).foregroundStyle(.secondary)
-                        }.help("\(d.0)：\(d.1) 字")
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(d.1 >= goal ? Color.green.opacity(hov ? 0.92 : 0.72) : Color.accentColor.opacity(hov ? 0.85 : 0.55))
+                                .frame(height: max(3, CGFloat(max(0, d.1)) / CGFloat(maxV) * 80))
+                                .scaleEffect(y: hov && !reduceMotion ? 1.04 : 1.0, anchor: .bottom)
+                            Text(String(d.0.suffix(2))).font(.system(size: 9)).foregroundStyle(hov ? .primary : .secondary)
+                        }
+                        .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: hov)
+                        .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: d.1)
+                        .onHover { h in hoveredDay = h ? d.0 : (hoveredDay == d.0 ? nil : hoveredDay) }
+                        .help("\(d.0)：\(d.1) 字")
                     }
                 }.frame(height: 100, alignment: .bottom)
                 Text("近 90 天热力图").font(.headline).padding(.top, 4)

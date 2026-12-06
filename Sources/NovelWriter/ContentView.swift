@@ -25,33 +25,60 @@ struct ContentView: View {
     @State private var showFormat = false
     @State private var showSprint = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var format: EditorFormat {
         EditorFormat(fontFamily: fontFamily, fontSize: fontSize, lineHeight: lineHeight, paragraphSpacing: paragraphSpacing,
                      indentChars: indentChars, theme: EditorTheme.resolve(theme, dark: colorScheme == .dark), columnWidth: columnWidth)
     }
 
+    private var inspectorPresented: Binding<Bool> {
+        Binding(get: { showInspector && !app.focusMode }, set: { if !app.focusMode { showInspector = $0 } })
+    }
+
+    @ViewBuilder private var inspectorContent: some View {
+        InspectorView(
+            store: store, notes: store.notes,
+            onExpandGraph: { app.activeSheet = .relationGraph },
+            onOpenStoryBoard: { app.activeSheet = .storyBoard },
+            onRenameEntity: { app.openRenameEntity(initial: $0) },
+            onInsertText: { app.insertIntoEditor($0) }
+        )
+    }
+
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        let split = NavigationSplitView(columnVisibility: $columns) {
             SidebarView(store: store).navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 360)
         } detail: {
-            HStack(spacing: 0) {
+            if #available(macOS 14.0, *) {
                 EditorColumn(app: app, store: store, format: format, typewriter: typewriter || app.focusMode,
                              spotlight: spotlight, autoPair: autoPair, focusMode: app.focusMode, showSprint: $showSprint)
-                if showInspector && !app.focusMode {
-                    Divider()
-                    InspectorView(
-                        store: store, notes: store.notes,
-                        onExpandGraph: { app.activeSheet = .relationGraph },
-                        onOpenStoryBoard: { app.activeSheet = .storyBoard },
-                        onRenameEntity: { app.openRenameEntity(initial: $0) },
-                        onInsertText: { app.insertIntoEditor($0) }
-                    ).frame(width: 316)
+                    .background(Color(nsColor: format.theme.background))
+            } else {
+                HStack(spacing: 0) {
+                    EditorColumn(app: app, store: store, format: format, typewriter: typewriter || app.focusMode,
+                                 spotlight: spotlight, autoPair: autoPair, focusMode: app.focusMode, showSprint: $showSprint)
+                    if showInspector && !app.focusMode {
+                        Divider()
+                        inspectorContent.frame(width: 316)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
-            }.background(Color(nsColor: format.theme.background))
+                .background(Color(nsColor: format.theme.background))
+                .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: showInspector)
+            }
+        }
+        Group {
+            if #available(macOS 14.0, *) {
+                split.inspector(isPresented: inspectorPresented) {
+                    inspectorContent.inspectorColumnWidth(min: 276, ideal: 316, max: 440)
+                }
+            } else {
+                split
+            }
         }
         .toolbar { toolbar }
-        .onChange(of: app.focusMode) { focus in withAnimation(.easeInOut(duration: 0.2)) { columns = focus ? .detailOnly : .all } }
+        .onChange(of: app.focusMode) { focus in withAnimation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion)) { columns = focus ? .detailOnly : .all } }
         .sheet(item: $app.activeSheet) { sheetView($0) }
         .onAppear {
             let d = UserDefaults.standard
@@ -139,7 +166,7 @@ struct ContentView: View {
                 Divider()
                 Button("功能上手指南（一眼看懂所有功能）…") { app.activeSheet = .welcome }
             } label: { Label("工具", systemImage: "wrench.and.screwdriver").labelStyle(.titleAndIcon) }.help("查设定、防吃书体检、联动改名、对照分屏、导出与上手指南")
-            Button { showInspector.toggle() } label: { Label("资料栏", systemImage: "sidebar.right").labelStyle(.titleAndIcon) }.help("显示/隐藏右侧：设定库、大纲、灵感箱、关系图与统计（⌥⌘0）")
+            Button { withAnimation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion)) { showInspector.toggle() } } label: { Label("资料栏", systemImage: "sidebar.right").labelStyle(.titleAndIcon) }.help("显示/隐藏右侧：设定库、大纲、灵感箱、关系图与统计（⌥⌘0）")
         }
     }
 }
@@ -149,6 +176,7 @@ private struct EditorColumn: View {
     @ObservedObject var store: BookStore
     let format: EditorFormat, typewriter: Bool, spotlight: Bool, autoPair: Bool, focusMode: Bool
     @Binding var showSprint: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -159,6 +187,7 @@ private struct EditorColumn: View {
                     Button("加载磁盘版") { store.resolveExternalConflict(useDisk: true) }.controlSize(.small)
                     Button("保留本地版") { store.resolveExternalConflict(useDisk: false) }.controlSize(.small)
                 }.padding(.horizontal, 14).padding(.vertical, 8).background(Color.orange.opacity(0.14))
+                .transition(.move(edge: .top).combined(with: .opacity))
                 Divider()
             }
             HStack(spacing: 0) {
@@ -167,24 +196,40 @@ private struct EditorColumn: View {
                                format: format, typewriter: typewriter, spotlight: spotlight, autoPair: autoPair) { handleAction($0) }
                     if let entry = app.quickLookupEntry {
                         QuickLookupCard(app: app, store: store, entry: entry)
-                            .padding(14).transition(.opacity.combined(with: .move(edge: .top)))
+                            .padding(16)
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity),
+                                removal: .scale(scale: 0.96, anchor: .topTrailing).combined(with: .opacity)
+                            ))
                     }
                     if let toast = app.toastMessage {
-                        Text(toast).font(.caption).foregroundStyle(.primary)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(.regularMaterial, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                        Text(toast).font(.caption.weight(.medium)).foregroundStyle(.primary)
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .adaptiveGlass(in: Capsule())
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                            .padding(.bottom, 12)
+                            .padding(.bottom, focusMode ? 18 : 54)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    if !focusMode {
+                        StatusBar(stats: store.stats, sprint: app.sprint, speech: app.speech, buffered: store.bufferedSummary, theme: format.theme, showSprint: $showSprint)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                            .padding(.horizontal, 14).padding(.bottom, 10)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                if let refID = store.referenceChapterID, !focusMode { Divider(); ReferencePane(store: store, chapterID: refID, theme: format.theme) }
+                .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: app.quickLookupEntry?.id)
+                .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: app.toastMessage)
+                .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: focusMode)
+
+                if let refID = store.referenceChapterID, !focusMode {
+                    Divider()
+                    ReferencePane(store: store, chapterID: refID, theme: format.theme)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
-            if !focusMode {
-                StatusBar(stats: store.stats, sprint: app.sprint, speech: app.speech, buffered: store.bufferedSummary, theme: format.theme, showSprint: $showSprint)
-            }
+            .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: store.referenceChapterID != nil)
         }
+        .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: store.externalConflict?.id)
         .navigationTitle(store.selectedChapterID.flatMap { store.chapter($0)?.title } ?? store.manifest.title)
         .navigationSubtitle(store.manifest.title)
         .onReceive(store.stats.$total) { app.sprint.updateProgress(currentTotalWords: $0) }
@@ -277,10 +322,8 @@ private struct QuickLookupCard: View {
                 Text("Esc 关闭").font(.caption2).foregroundStyle(.tertiary)
             }.controlSize(.small)
         }
-        .padding(12).frame(width: 310)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
-        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+        .padding(13).frame(width: 316)
+        .adaptiveGlass(in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -291,17 +334,32 @@ struct StatusBar: View {
     let buffered: (chapters: Int, words: Int), theme: EditorTheme
     @Binding var showSprint: Bool
     @AppStorage(Pref.dailyGoal) private var goal = 3000
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("本章 \(stats.currentChapter.formatted()) 字").lineLimit(1)
-            if stats.selectedWords > 0 { Text("选中 \(stats.selectedWords.formatted())").foregroundStyle(Color.accentColor).lineLimit(1) }
-            Text("全书 \(SidebarFormat.volumeWords(stats.total))").lineLimit(1)
-            if buffered.chapters > 0 { Text("存稿 \(buffered.chapters)章").lineLimit(1).help("已标“存稿”：\(buffered.chapters) 章 · \(buffered.words.formatted()) 字") }
-            if let err = stats.saveError { Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(1) }
-            else if let saved = stats.lastSaved { Text("已保存 \(saved.formatted(date: .omitted, time: .shortened))").lineLimit(1) }
-            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                Text("本章 \(stats.currentChapter.formatted()) 字").contentTransition(.numericText()).lineLimit(1)
+                if stats.selectedWords > 0 {
+                    Text("选中 \(stats.selectedWords.formatted())").contentTransition(.numericText()).foregroundStyle(Color.accentColor).lineLimit(1)
+                }
+                Text("·").foregroundStyle(.tertiary)
+                Text("全书 \(SidebarFormat.volumeWords(stats.total))").contentTransition(.numericText()).lineLimit(1)
+                if buffered.chapters > 0 {
+                    Text("·").foregroundStyle(.tertiary)
+                    Text("存稿 \(buffered.chapters)章").lineLimit(1).help("已标“存稿”：\(buffered.chapters) 章 · \(buffered.words.formatted()) 字")
+                }
+            }
+            if let err = stats.saveError {
+                Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(1)
+            } else if let saved = stats.lastSaved {
+                HStack(spacing: 3) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 10)).foregroundStyle(.green.opacity(0.8))
+                    Text(saved.formatted(date: .omitted, time: .shortened)).lineLimit(1)
+                }.help("已自动保存")
+            }
             if speech.isSpeaking {
+                Divider().frame(height: 12)
                 HStack(spacing: 5) {
                     Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.accentColor)
                     Button(speech.isPaused ? "继续" : "暂停") { speech.togglePause() }.buttonStyle(.borderless)
@@ -310,18 +368,24 @@ struct StatusBar: View {
             }
             if sprint.active {
                 let w = sprint.written(currentTotalWords: stats.total)
+                Divider().frame(height: 12)
                 HStack(spacing: 5) {
                     Image(systemName: "flame.fill").foregroundStyle(.orange)
-                    Text(sprint.mode == .timed ? "\(sprint.formattedRemaining) · +\(w)字" : "\(w)/\(sprint.targetWords)字").lineLimit(1)
+                    Text(sprint.mode == .timed ? "\(sprint.formattedRemaining) · +\(w)字" : "\(w)/\(sprint.targetWords)字").contentTransition(.numericText()).lineLimit(1)
                     Button("结束") { sprint.stop() }.buttonStyle(.borderless)
                 }
             } else if let msg = sprint.finishedBanner {
+                Divider().frame(height: 12)
                 HStack(spacing: 4) { Text(msg).foregroundStyle(.green).lineLimit(1); Button("×") { sprint.finishedBanner = nil }.buttonStyle(.borderless) }
             }
+            Divider().frame(height: 12)
             Button { showSprint.toggle() } label: {
+                let reached = stats.today >= goal
                 HStack(spacing: 6) {
-                    Text("今日 \(max(0, stats.today).formatted())/\(goal.formatted())").lineLimit(1)
-                    ProgressView(value: min(1, Double(max(0, stats.today)) / Double(max(1, goal)))).frame(width: 64).tint(stats.today >= goal ? .green : .accentColor)
+                    if reached { Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(.green) }
+                    Text("今日 \(max(0, stats.today).formatted())/\(goal.formatted())").contentTransition(.numericText()).lineLimit(1)
+                    ProgressView(value: min(1, Double(max(0, stats.today)) / Double(max(1, goal))))
+                        .frame(width: 56).tint(reached ? .green : .accentColor)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).help("点击开启码字冲刺")
@@ -338,8 +402,12 @@ struct StatusBar: View {
                 }.padding(14).frame(width: 260)
             }
         }
-        .font(.caption.monospacedDigit()).foregroundStyle(Color(nsColor: theme.text).opacity(0.68))
-        .padding(.horizontal, 14).frame(height: 26).background(Color(nsColor: theme.background))
+        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .adaptiveGlass(in: Capsule())
+        .animation(Motion.resolve(.easeOut(duration: 0.18), reduceMotion: reduceMotion), value: stats.currentChapter)
+        .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: stats.today >= goal)
+        .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: sprint.active)
     }
 }
 

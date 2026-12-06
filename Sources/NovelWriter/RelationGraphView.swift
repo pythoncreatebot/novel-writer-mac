@@ -340,9 +340,11 @@ private struct RelationGraphCanvas: View {
     @State private var pan: CGSize = .zero
     @State private var dragPanStart: CGSize = .zero
     @State private var draggingNodeID: UUID? = nil
+    @State private var hoveredNodeID: UUID? = nil
     @State private var dragNodeOrigin = GraphPoint(x: 0, y: 0)
     @State private var canvasSize = CGSize(width: 600, height: 420)
     @State private var didInitialFit = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var connected: Set<UUID> {
         guard let sel = selectedNodeID else { return [] }
@@ -362,37 +364,55 @@ private struct RelationGraphCanvas: View {
 
                 ForEach(subgraph.nodes) { node in
                     if let pt = positions[node.id] {
-                        let isSel = selectedNodeID == node.id, dim = selectedNodeID != nil && !connected.contains(node.id)
-                        nodePill(node, selected: isSel, inChapter: subgraph.activeChapterIDs.contains(node.id))
-                            .opacity(dim ? 0.28 : (node.status == .inactive ? 0.65 : 1.0)).position(toScreen(pt))
+                        let isSel = selectedNodeID == node.id, isHov = hoveredNodeID == node.id
+                        let dim = selectedNodeID != nil && !connected.contains(node.id)
+                        nodePill(node, selected: isSel, hovered: isHov, inChapter: subgraph.activeChapterIDs.contains(node.id))
+                            .scaleEffect(isHov && !reduceMotion && draggingNodeID != node.id ? 1.05 : 1.0)
+                            .opacity(dim ? 0.28 : (node.status == .inactive ? 0.65 : 1.0))
+                            .position(toScreen(pt))
+                            .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: isHov)
+                            .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: dim)
+                            .onHover { h in hoveredNodeID = h ? node.id : (hoveredNodeID == node.id ? nil : hoveredNodeID) }
                             .gesture(DragGesture(minimumDistance: 2).onChanged { v in
                                 if draggingNodeID != node.id { draggingNodeID = node.id; dragNodeOrigin = positions[node.id] ?? pt }
                                 positions[node.id] = GraphPoint(x: dragNodeOrigin.x + Double(v.translation.width / zoom), y: dragNodeOrigin.y + Double(v.translation.height / zoom))
                             }.onEnded { _ in if let f = positions[node.id] { store.setGraphPosition(f, for: node.id) }; draggingNodeID = nil })
                             .onTapGesture(count: 2) { onOpenCodex(node.id) }
-                            .onTapGesture { selectedNodeID = (selectedNodeID == node.id ? nil : node.id) }
+                            .onTapGesture {
+                                withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) {
+                                    selectedNodeID = (selectedNodeID == node.id ? nil : node.id)
+                                }
+                            }
                     }
                 }
                 HStack(spacing: 4) {
-                    Button { zoom = max(0.35, zoom - 0.15) } label: { Image(systemName: "minus") }
-                    Button("\(Int(zoom * 100))%") { fitToCanvas(size) }.font(.caption2.monospacedDigit()).help("适应画布居中")
-                    Button { zoom = min(2.4, zoom + 0.15) } label: { Image(systemName: "plus") }
-                }.buttonStyle(.bordered).controlSize(.mini).padding(8)
+                    Button { withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) { zoom = max(0.35, zoom - 0.15) } } label: { Image(systemName: "minus").frame(width: 20, height: 18) }
+                    Button("\(Int(zoom * 100))%") { withAnimation(Motion.resolve(Motion.graph, reduceMotion: reduceMotion)) { fitToCanvas(size) } }.font(.caption2.monospacedDigit()).contentTransition(.numericText()).help("适应画布居中")
+                    Button { withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) { zoom = min(2.4, zoom + 0.15) } } label: { Image(systemName: "plus").frame(width: 20, height: 18) }
+                }
+                .buttonStyle(.borderless).controlSize(.small)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .adaptiveGlass(in: Capsule())
+                .padding(10)
             }
             .clipped()
-            .onAppear { canvasSize = size; recomputeLayout(size: size, respectSaved: true, fit: true) }
-            .onChange(of: size) { s in canvasSize = s; if positions.isEmpty { recomputeLayout(size: s, respectSaved: true, fit: true) } }
-            .onChange(of: subgraph.nodes.map(\.id)) { _ in recomputeLayout(size: canvasSize, respectSaved: true, fit: !didInitialFit) }
-            .onChange(of: fitTrigger) { _ in recomputeLayout(size: canvasSize, respectSaved: true, fit: true) }
-            .onChange(of: relayoutToken) { _ in recomputeLayout(size: canvasSize, respectSaved: false, fit: true); store.setGraphPositions(positions) }
+            .onAppear { canvasSize = size; recomputeLayout(size: size, respectSaved: true, fit: true, animate: false) }
+            .onChange(of: size) { s in canvasSize = s; if positions.isEmpty { recomputeLayout(size: s, respectSaved: true, fit: true, animate: false) } }
+            .onChange(of: subgraph.nodes.map(\.id)) { _ in recomputeLayout(size: canvasSize, respectSaved: true, fit: !didInitialFit, animate: didInitialFit) }
+            .onChange(of: fitTrigger) { _ in recomputeLayout(size: canvasSize, respectSaved: true, fit: true, animate: true) }
+            .onChange(of: relayoutToken) { _ in recomputeLayout(size: canvasSize, respectSaved: false, fit: true, animate: true); store.setGraphPositions(positions) }
         }
     }
 
     private func toScreen(_ pt: GraphPoint) -> CGPoint { CGPoint(x: CGFloat(pt.x) * zoom + pan.width, y: CGFloat(pt.y) * zoom + pan.height) }
-    private func recomputeLayout(size: CGSize, respectSaved: Bool, fit: Bool) {
+    private func recomputeLayout(size: CGSize, respectSaved: Bool, fit: Bool, animate: Bool) {
         var base = store.graphPositions; if respectSaved { for (k, v) in positions where base[k] == nil { base[k] = v } }
-        positions = GraphLayout.compute(nodeIDs: subgraph.nodes.map(\.id), edges: subgraph.edges, canvasSize: size, saved: base, respectSaved: respectSaved)
-        if fit { fitToCanvas(size); didInitialFit = true }
+        let next = GraphLayout.compute(nodeIDs: subgraph.nodes.map(\.id), edges: subgraph.edges, canvasSize: size, saved: base, respectSaved: respectSaved)
+        let apply = {
+            positions = next
+            if fit { fitToCanvas(size); didInitialFit = true }
+        }
+        if animate { withAnimation(Motion.resolve(Motion.graph, reduceMotion: reduceMotion), apply) } else { apply() }
     }
     private func fitToCanvas(_ size: CGSize) {
         guard !positions.isEmpty, size.width > 40, size.height > 40 else { zoom = 1; pan = .zero; dragPanStart = .zero; return }
@@ -400,16 +420,16 @@ private struct RelationGraphCanvas: View {
         zoom = CGFloat(min(compact ? 0.95 : 1.15, max(0.45, min(Double(size.width) / max(120, maxX - minX + 140), Double(size.height) / max(100, maxY - minY + 100)))))
         pan = CGSize(width: size.width / 2 - CGFloat((minX + maxX) / 2) * zoom, height: size.height / 2 - CGFloat((minY + maxY) / 2) * zoom); dragPanStart = pan
     }
-    private func nodePill(_ node: CodexEntry, selected: Bool, inChapter: Bool) -> some View {
+    private func nodePill(_ node: CodexEntry, selected: Bool, hovered: Bool, inChapter: Bool) -> some View {
         let isFac = node.kind == .faction, accent: Color = isFac ? .orange : .accentColor
-        let border: Color = selected ? accent : (node.status == .deceased ? .red.opacity(0.6) : accent.opacity(0.45))
+        let border: Color = selected ? accent : (node.status == .deceased ? .red.opacity(0.6) : accent.opacity(hovered ? 0.78 : 0.45))
         return HStack(spacing: 4) {
             if inChapter { Circle().fill(Color.green).frame(width: 6, height: 6) }
             Image(systemName: node.kind.symbol).font(compact ? .caption2 : .caption).foregroundStyle(accent)
             Text(node.name.isEmpty ? "（未命名）" : node.name).font(compact ? .caption.weight(.medium) : .callout.weight(.medium)).strikethrough(node.status == .deceased).lineLimit(1)
         }
         .padding(.horizontal, compact ? 8 : 11).padding(.vertical, compact ? 4 : 6)
-        .background(RoundedRectangle(cornerRadius: isFac ? 6 : 16).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(selected ? 0.2 : 0.08), radius: selected ? 5 : 2, y: 1))
+        .background(RoundedRectangle(cornerRadius: isFac ? 6 : 16).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(selected ? 0.22 : (hovered ? 0.16 : 0.08)), radius: selected ? 6 : (hovered ? 5 : 2), y: hovered ? 2 : 1))
         .overlay(RoundedRectangle(cornerRadius: isFac ? 6 : 16).strokeBorder(border, lineWidth: selected ? 2.2 : (isFac ? 1.5 : 1.0)))
     }
     private func drawEdges(ctx: GraphicsContext) {
