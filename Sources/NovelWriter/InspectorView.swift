@@ -5,6 +5,9 @@ struct InspectorView: View {
     let store: BookStore
     @ObservedObject var notes: NotesStore
     var onExpandGraph: () -> Void = {}
+    var onOpenStoryBoard: () -> Void = {}
+    var onRenameEntity: (String) -> Void = { _ in }
+    var onInsertText: (String) -> Void = { _ in }
     @AppStorage(Pref.inspectorTab) private var tab = 0
 
     var body: some View {
@@ -13,8 +16,8 @@ struct InspectorView: View {
                 .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.vertical, 8)
             Divider()
             switch tab {
-            case 0: CodexPanel(store: store, notes: notes, people: store.people)
-            case 1: OutlinePanel(store: store, notes: notes)
+            case 0: CodexPanel(store: store, notes: notes, people: store.people, onRenameEntity: onRenameEntity)
+            case 1: OutlinePanel(store: store, notes: notes, onOpenStoryBoard: onOpenStoryBoard, onInsertText: onInsertText)
             case 2: RelationInspectorPanel(store: store, notes: notes, onExpand: onExpandGraph)
             default: StatsPanel(store: store, stats: store.stats)
             }
@@ -29,6 +32,7 @@ private struct CodexPanel: View {
     let store: BookStore
     @ObservedObject var notes: NotesStore
     @ObservedObject var people: PeopleScanner
+    var onRenameEntity: (String) -> Void = { _ in }
     @State private var kind: CodexKind = .character
     @AppStorage("codexPeopleCollapsed") private var peopleCollapsed = false
     @State private var showAllPeople = false
@@ -74,11 +78,19 @@ private struct CodexPanel: View {
                 }
             }
             if let id = selected, notes.data.codex.contains(where: { $0.id == id }) {
-                CodexEditor(store: store, notes: notes, entry: entryBinding(id), openEntry: { selected = $0 }) { selected = nil }
+                CodexEditor(store: store, notes: notes, entry: entryBinding(id), onRenameEntity: onRenameEntity, openEntry: { selected = $0 }) { selected = nil }
             } else if filtered.isEmpty && !showPeople {
                 Spacer()
-                Text(inChapter ? "本章还没有出现设定库里的名字" : (query.isEmpty && selectedTag == nil ? (kind == .character && people.scanning ? "正在识别正文里的人物…" : "还没有\(kind.label)，点右上角 + 新增") : "没有匹配的条目"))
-                    .foregroundStyle(.secondary).font(.callout)
+                VStack(spacing: 8) {
+                    Image(systemName: inChapter ? "text.magnifyingglass" : kind.symbol).font(.title2).foregroundStyle(.tertiary)
+                    Text(inChapter ? "本章正文里还没有出现设定库中的名字" : (query.isEmpty && selectedTag == nil ? (kind == .character && people.scanning ? "正在自动识别正文里的人物…" : "还没有\(kind.label)设定") : "没有匹配的条目"))
+                        .foregroundStyle(.secondary).font(.callout)
+                    if query.isEmpty && selectedTag == nil {
+                        Text(inChapter ? "写到已建人物、势力或地点时会自动列在这里，方便核对不吃书。" : "记下\(kind.label)资料后，写正文按 ⌥⌘D 可光标处浮窗速查；人名写满 3 次也会自动识别。")
+                            .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center).padding(.horizontal, 18)
+                        if !inChapter { Button("+ 新建\(kind.label)") { add() }.controlSize(.small).padding(.top, 2) }
+                    }
+                }
                 Spacer()
             } else {
                 List {
@@ -204,6 +216,7 @@ private struct CodexEditor: View {
     let store: BookStore
     @ObservedObject var notes: NotesStore
     @Binding var entry: CodexEntry
+    let onRenameEntity: (String) -> Void
     let openEntry: (UUID) -> Void, close: () -> Void
     @State private var confirmDelete = false
     @State private var mentions: [CodexMention]?
@@ -216,6 +229,9 @@ private struct CodexEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Button { close() } label: { Label("返回", systemImage: "chevron.left") }.buttonStyle(.borderless); Spacer()
+                    if !entry.name.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Button("全书改名") { onRenameEntity(entry.name) }.buttonStyle(.borderless).font(.caption).help("一键同步修改正文、设定、大纲和关系里的这个名字")
+                    }
                     Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }.buttonStyle(.borderless).accessibilityLabel("删除这个条目")
                 }
                 TextField("名称", text: $entry.name).textFieldStyle(.roundedBorder).font(.title3)
@@ -354,14 +370,23 @@ private struct CodexEditor: View {
 private struct OutlinePanel: View {
     @ObservedObject var store: BookStore
     @ObservedObject var notes: NotesStore
+    let onOpenStoryBoard: () -> Void
+    let onInsertText: (String) -> Void
     @State private var mode = 0
     @State private var selectedVolumeID: UUID?
 
     private func statusColor(_ s: ChapterStatus) -> Color { switch s { case .draft: .secondary; case .revise: .orange; case .buffered: .blue; case .published: .green } }
+    private func statusHint(_ s: ChapterStatus) -> String {
+        switch s { case .draft: "草稿 · 正在写"; case .revise: "待修 · 回头改"; case .buffered: "存稿 · 攒着待发"; case .published: "已发 · 已上传" }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            SubTabBar(items: [(0, "本章"), (1, "卷纲"), (2, "总纲"), (3, "伏笔/线")], selection: $mode).padding(.horizontal, 10).padding(.vertical, 6)
+            HStack(spacing: 4) {
+                SubTabBar(items: [(0, "本章"), (1, "卷纲"), (2, "总纲"), (3, "伏笔"), (4, "灵感")], selection: $mode)
+                Button(action: onOpenStoryBoard) { Image(systemName: "rectangle.grid.2x2").font(.caption) }
+                    .buttonStyle(.borderless).help("打开故事板卡片墙（⌥⌘M）：一屏看全卷节奏与伏笔")
+            }.padding(.horizontal, 8).padding(.vertical, 6)
             Divider()
             switch mode {
             case 0:
@@ -371,24 +396,26 @@ private struct OutlinePanel: View {
                         HStack(spacing: 8) {
                             Text(ch.title).font(.headline).lineLimit(1); Spacer()
                             Menu {
-                                ForEach(ChapterStatus.allCases) { s in Button { store.setStatus(id, s) } label: { s == st ? Label(s.label, systemImage: "checkmark") : Label(s.label, systemImage: s.symbol) } }
+                                ForEach(ChapterStatus.allCases) { s in
+                                    Button { store.setStatus(id, s) } label: { s == st ? Label(statusHint(s), systemImage: "checkmark") : Label(statusHint(s), systemImage: s.symbol) }
+                                }
                             } label: {
                                 HStack(spacing: 4) {
                                     Circle().fill(statusColor(st)).frame(width: 6, height: 6)
                                     Text(st.label).font(.caption.weight(.medium))
                                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 8)).foregroundStyle(.tertiary)
                                 }.padding(.horizontal, 8).padding(.vertical, 3).background(Color.primary.opacity(0.06), in: Capsule())
-                            }.menuStyle(.borderlessButton).fixedSize()
+                            }.menuStyle(.borderlessButton).fixedSize().help("标记本章进度：标“存稿”会自动统计可撑几天、支持单独导出")
                         }
                         VStack(spacing: 6) {
                             HStack(spacing: 6) {
-                                metaField("clock", "故事时间", text: Binding(get: { store.chapter(id)?.storyTime ?? "" }, set: { let c = store.chapter(id); store.setChapterMeta(id, storyTime: $0, storyPlace: c?.storyPlace, pov: c?.pov) }))
-                                metaField("mappin.and.ellipse", "地点", text: Binding(get: { store.chapter(id)?.storyPlace ?? "" }, set: { let c = store.chapter(id); store.setChapterMeta(id, storyTime: c?.storyTime, storyPlace: $0, pov: c?.pov) }))
+                                metaField("clock", "故事时间（如：第三夜）", text: Binding(get: { store.chapter(id)?.storyTime ?? "" }, set: { let c = store.chapter(id); store.setChapterMeta(id, storyTime: $0, storyPlace: c?.storyPlace, pov: c?.pov) }))
+                                metaField("mappin.and.ellipse", "发生地点（如：黑风城）", text: Binding(get: { store.chapter(id)?.storyPlace ?? "" }, set: { let c = store.chapter(id); store.setChapterMeta(id, storyTime: c?.storyTime, storyPlace: $0, pov: c?.pov) }))
                             }
-                            metaField("person", "POV 视角人物", text: Binding(get: { store.chapter(id)?.pov ?? "" }, set: { let c = store.chapter(id); store.setChapterMeta(id, storyTime: c?.storyTime, storyPlace: c?.storyPlace, pov: $0) }))
+                            metaField("person", "视角人物（本章跟谁的视角写）", text: Binding(get: { store.chapter(id)?.pov ?? "" }, set: { let c = store.chapter(id); store.setChapterMeta(id, storyTime: c?.storyTime, storyPlace: c?.storyPlace, pov: $0) }))
                         }
                         NoteTextEditor(text: notes.synopsisBinding(id), placeholder: "写本章梗概、剧情要点、埋/收伏笔…", documentID: id).noteCardStyle()
-                        Text("记录时间、地点与视角人物，长篇几百章后也能一眼核对不吃书。").font(.caption).foregroundStyle(.secondary)
+                        Text("填写时间、地点、视角和梗概后，可在顶部「故事板」一屏总览全卷节奏。").font(.caption).foregroundStyle(.secondary)
                     }.padding(10)
                 } else { Spacer(); Text("未选择章节").foregroundStyle(.secondary); Spacer() }
             case 1:
@@ -397,13 +424,17 @@ private struct OutlinePanel: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("选择卷", selection: Binding(get: { vid }, set: { selectedVolumeID = $0 })) { ForEach(store.manifest.volumes) { Text($0.title).tag($0.id) } }.labelsHidden()
                         NoteTextEditor(text: notes.volumeOutlineBinding(vid), placeholder: "写本卷主线、起承转合、高潮与预计字数…", documentID: vid).noteCardStyle()
-                        Text("本卷主线、起承转合、高潮与目标字数。").font(.caption).foregroundStyle(.secondary)
+                        Text("写本卷要讲的核心剧情与高潮，切章时随时对照不跑偏。").font(.caption).foregroundStyle(.secondary)
                     }.padding(10)
                 } else { Spacer(); Text("还没有卷").foregroundStyle(.secondary); Spacer() }
             case 2:
-                NoteTextEditor(text: Binding(get: { notes.data.outline }, set: { notes.data.outline = $0; notes.scheduleSave() }),
-                               placeholder: "写全书总纲、核心主线与结局走向…", documentID: "book-outline").noteCardStyle().padding(10)
-            default: ForeshadowLine(store: store, notes: notes)
+                VStack(alignment: .leading, spacing: 8) {
+                    NoteTextEditor(text: Binding(get: { notes.data.outline }, set: { notes.data.outline = $0; notes.scheduleSave() }),
+                                   placeholder: "写全书总纲、核心冲突、主角成长线与大结局走向…", documentID: "book-outline").noteCardStyle()
+                    Text("全书总纲：无论写到哪一章，都能随时回头核对主线方向。").font(.caption).foregroundStyle(.secondary)
+                }.padding(10)
+            case 3: ForeshadowLine(store: store, notes: notes)
+            default: ScrapPanel(notes: notes, onInsertText: onInsertText)
             }
         }
     }
@@ -444,9 +475,28 @@ private struct ForeshadowLine: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Toggle("仅未收", isOn: $onlyUnresolved).font(.caption); Spacer()
+                Button("+ 记伏笔") {
+                    let e = CodexEntry(kind: .foreshadow, name: "新伏笔", plantedChapter: store.selectedChapterID)
+                    notes.data.codex.append(e); notes.scheduleSave()
+                    UserDefaults.standard.set(0, forKey: Pref.inspectorTab); notes.revealEntryID = e.id
+                }.buttonStyle(.borderless).font(.caption)
                 Picker("卷", selection: $volumeFilter) { Text("全部卷").tag(UUID?.none); ForEach(store.manifest.volumes) { Text($0.title).tag(UUID?.some($0.id)) } }
-                    .labelsHidden().controlSize(.small).frame(maxWidth: 130)
+                    .labelsHidden().controlSize(.small).frame(maxWidth: 110)
             }.padding(.horizontal, 10).padding(.vertical, 6)
+            if foreshadows.isEmpty && onlyUnresolved {
+                Spacer()
+                VStack(spacing: 8) {
+                    Image(systemName: "sparkle").font(.title2).foregroundStyle(.tertiary)
+                    Text("还没有记录伏笔").font(.callout).foregroundStyle(.secondary)
+                    Text("记下在哪里埋的坑、在哪章收回，超过 30 章未收自动标橙提醒防忘。").font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center).padding(.horizontal, 18)
+                    Button("+ 在本章埋下伏笔") {
+                        let e = CodexEntry(kind: .foreshadow, name: "新伏笔", plantedChapter: store.selectedChapterID)
+                        notes.data.codex.append(e); notes.scheduleSave()
+                        UserDefaults.standard.set(0, forKey: Pref.inspectorTab); notes.revealEntryID = e.id
+                    }.controlSize(.small)
+                }
+                Spacer()
+            } else {
             List {
                 if !open.isEmpty {
                     Section("未回收（\(open.count)）") {
@@ -483,6 +533,73 @@ private struct ForeshadowLine: View {
                     }
                 }
             }.listStyle(.plain)
+            }
+        }
+    }
+}
+
+/// 灵感碎片箱 / 废稿暂存池：随时记录对话金句、后续桥段或舍不得删的段落，一键插回正文
+private struct ScrapPanel: View {
+    @ObservedObject var notes: NotesStore
+    let onInsertText: (String) -> Void
+    @State private var draftTitle = ""
+    @State private var draftBody = ""
+    @State private var query = ""
+    @State private var hideUsed = false
+
+    private var items: [StoryScrap] {
+        notes.scraps.filter { s in
+            (!hideUsed || !s.used)
+                && (query.isEmpty || s.title.localizedCaseInsensitiveContains(query) || s.body.localizedCaseInsensitiveContains(query))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("灵感标题（可选，如：高潮对话 / 废稿备选）", text: $draftTitle).textFieldStyle(.roundedBorder).font(.caption)
+                NoteTextEditor(text: $draftBody, placeholder: "随手记下桥段、金句或舍不得删的段落，稍后可一键插入正文…", documentID: "scrap-draft")
+                    .frame(height: 76).noteCardStyle()
+                HStack {
+                    Text("不污染正文，随时调用").font(.caption2).foregroundStyle(.tertiary)
+                    Spacer()
+                    Button("存入灵感箱") {
+                        if notes.addScrap(title: draftTitle, body: draftBody) != nil { draftTitle = ""; draftBody = "" }
+                    }.controlSize(.small).disabled(draftBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }.padding(.horizontal, 10).padding(.top, 8)
+            Divider()
+            HStack(spacing: 6) {
+                TextField("搜灵感", text: $query).textFieldStyle(.roundedBorder).font(.caption)
+                Toggle("隐藏已用", isOn: $hideUsed).font(.caption)
+            }.padding(.horizontal, 10)
+            if items.isEmpty {
+                Spacer()
+                Text(notes.scraps.isEmpty ? "灵感箱是空的。上面随手记一条，写到合适章节一键插进正文。" : "没有匹配的灵感")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 18)
+                Spacer()
+            } else {
+                List {
+                    ForEach(items) { s in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                if s.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange) }
+                                if !s.title.isEmpty { Text(s.title).font(.callout.weight(.medium)).strikethrough(s.used).lineLimit(1) }
+                                Spacer()
+                                if s.used { Text("已用").font(.caption2).foregroundStyle(.secondary) }
+                            }
+                            Text(s.body).font(.caption).foregroundStyle(s.used ? .tertiary : .secondary).lineLimit(4)
+                            HStack(spacing: 8) {
+                                Button("插入正文") { onInsertText(s.body) }.buttonStyle(.borderless).font(.caption2)
+                                Button(s.pinned ? "取消置顶" : "置顶") { var u = s; u.pinned.toggle(); notes.updateScrap(u) }.buttonStyle(.borderless).font(.caption2)
+                                Button(s.used ? "标未用" : "标已用") { var u = s; u.used.toggle(); notes.updateScrap(u) }.buttonStyle(.borderless).font(.caption2)
+                                Spacer()
+                                Button(role: .destructive) { notes.deleteScrap(s.id) } label: { Image(systemName: "trash").font(.caption2) }.buttonStyle(.borderless)
+                            }
+                        }.padding(.vertical, 3)
+                    }
+                }.listStyle(.plain)
+            }
         }
     }
 }
@@ -504,7 +621,10 @@ private struct StatsPanel: View {
                 }
                 HStack { Text("连续写作").foregroundStyle(.secondary); Spacer(); Text("\(stats.streakDays()) 天").font(.callout.monospacedDigit().weight(.medium)) }
                 statRow("本章", stats.currentChapter, sub: nil); statRow("全书", stats.total, sub: "\(store.allChapters.count) 章")
-                if buf.chapters > 0 { statRow("存稿", buf.words, sub: "\(buf.chapters) 章") }
+                if buf.chapters > 0 {
+                    let days = max(0, buf.words / max(goal, 1))
+                    statRow("存稿", buf.words, sub: "\(buf.chapters) 章 · 约撑 \(days) 天")
+                }
                 Stepper(value: $goal, in: 500...30000, step: 500) { Text("每日目标 \(goal) 字") }
                 Text("近 14 天").font(.headline).padding(.top, 4)
                 HStack(alignment: .bottom, spacing: 4) {

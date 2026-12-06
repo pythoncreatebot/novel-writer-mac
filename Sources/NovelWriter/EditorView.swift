@@ -13,7 +13,7 @@ struct EditorView: NSViewRepresentable {
     var onContextAction: ((EditorContextAction) -> Void)? = nil
 
     enum EditorContextAction {
-        case lookupCodex(CodexEntry), addCodex(String, CodexKind), searchBook(String), speakFrom(Int, String), stopSpeaking
+        case lookupCodex(CodexEntry), quickLookupCard(CodexEntry), addCodex(String, CodexKind), searchBook(String), renameEntity(String), speakFrom(Int, String), stopSpeaking
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
@@ -240,13 +240,16 @@ final class NovelTextView: NSTextView {
         let selected = sel.length > 0 && NSMaxRange(sel) <= ns.length ? ns.substring(with: sel).trimmingCharacters(in: .whitespacesAndNewlines) : ""
         var extra: [NSMenuItem] = []
         if !selected.isEmpty && selected.count <= 30 {
-            if let entry = storeRef?.notes.findEntry(named: selected) { extra.append(ActionItem("查设定「\(entry.name)」") { onContextAction(.lookupCodex(entry)) }) }
-            else {
+            if let entry = storeRef?.notes.findEntry(named: selected) {
+                extra.append(ActionItem("浮窗速查「\(entry.name)」") { onContextAction(.quickLookupCard(entry)) })
+                extra.append(ActionItem("在设定库编辑「\(entry.name)」") { onContextAction(.lookupCodex(entry)) })
+            } else {
                 let add = NSMenuItem(title: "将「\(selected)」加入设定库", action: nil, keyEquivalent: ""); let sub = NSMenu()
                 for k in CodexKind.allCases { sub.addItem(ActionItem(k.label) { onContextAction(.addCodex(selected, k)) }) }
                 add.submenu = sub; extra.append(add)
             }
             extra.append(ActionItem("全书搜索「\(selected)」") { onContextAction(.searchBook(selected)) })
+            extra.append(ActionItem("全书联动改名「\(selected)」…") { onContextAction(.renameEntity(selected)) })
         }
         if !selected.isEmpty { extra.append(ActionItem("朗读选中内容") { onContextAction(.speakFrom(sel.location, selected)) }) }
         else if ns.length > 0 { let loc = min(sel.location, ns.length); extra.append(ActionItem("从光标处朗读校对") { onContextAction(.speakFrom(loc, ns.substring(from: loc))) }) }

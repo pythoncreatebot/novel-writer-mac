@@ -678,6 +678,57 @@ final class BookStore: ObservableObject {
         if total > 0 { stats.persist() }; if touchedCurrent { reloadToken += 1 }; return total
     }
 
+    struct EntityRenameReport: Equatable { var bodyHits = 0, noteHits = 0, codexHits = 0, relationHits = 0; var total: Int { bodyHits + noteHits + codexHits + relationHits } }
+
+    /// 全书联动改名（正文 + 设定库名称/别名/描述/[[互链]] + 总纲/卷纲/章梗概 + 关系备注，正文改动自动留快照）
+    @discardableResult
+    func renameEntity(from rawOld: String, to rawNew: String, dryRun: Bool = false) -> EntityRenameReport {
+        let old = rawOld.trimmingCharacters(in: .whitespacesAndNewlines), new = rawNew.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !old.isEmpty, !new.isEmpty, old != new else { return EntityRenameReport() }
+        flushHandler?()
+        var rep = EntityRenameReport()
+        if dryRun {
+            rep.bodyHits = search(old, regex: false, limit: 100_000, scope: SearchScope(body: true)).count
+        } else {
+            rep.bodyHits = replaceAll(old, with: new, regex: false)
+        }
+        func countAndSwap(_ s: String) -> (String, Int) {
+            guard !s.isEmpty else { return (s, 0) }
+            var out = "", count = 0, cur = s.startIndex
+            while let r = s.range(of: old, options: .literal, range: cur..<s.endIndex) {
+                out += s[cur..<r.lowerBound]; out += new; count += 1; cur = r.upperBound
+            }
+            if count == 0 { return (s, 0) }
+            out += s[cur..<s.endIndex]; return (out, count)
+        }
+        var d = notes.data
+        let (o2, on) = countAndSwap(d.outline); if on > 0 { rep.noteHits += on; d.outline = o2 }
+        if var vo = d.volumeOutlines {
+            for (k, v) in vo { let (nv, n) = countAndSwap(v); if n > 0 { rep.noteHits += n; vo[k] = nv } }
+            d.volumeOutlines = vo
+        }
+        for (k, v) in d.synopses { let (nv, n) = countAndSwap(v); if n > 0 { rep.noteHits += n; d.synopses[k] = nv } }
+        for i in d.codex.indices {
+            let (nm, n1) = countAndSwap(d.codex[i].name); if n1 > 0 { rep.codexHits += n1; d.codex[i].name = nm }
+            if let a = d.codex[i].aliases { let (na, n2) = countAndSwap(a); if n2 > 0 { rep.codexHits += n2; d.codex[i].aliases = na } }
+            let (dt, n3) = countAndSwap(d.codex[i].detail); if n3 > 0 { rep.codexHits += n3; d.codex[i].detail = dt }
+            if var evs = d.codex[i].events {
+                for j in evs.indices { let (en, n4) = countAndSwap(evs[j].note); if n4 > 0 { rep.codexHits += n4; evs[j].note = en } }
+                d.codex[i].events = evs
+            }
+        }
+        if var rels = d.relations {
+            for i in rels.indices {
+                if let nt = rels[i].note { let (nn, n) = countAndSwap(nt); if n > 0 { rep.relationHits += n; rels[i].note = nn } }
+            }
+            d.relations = rels
+        }
+        if !dryRun && (rep.noteHits + rep.codexHits + rep.relationHits > 0) {
+            notes.data = d; notes.saveNow()
+        }
+        return rep
+    }
+
     static func makeRegex(_ query: String, regex: Bool) -> NSRegularExpression? {
         try? NSRegularExpression(pattern: regex ? query : NSRegularExpression.escapedPattern(for: query), options: [.caseInsensitive])
     }
@@ -729,6 +780,23 @@ final class NotesStore: ObservableObject {
         data.codex.removeAll { $0.id == id }
         if var arr = data.relations { arr.removeAll { $0.fromID == id || $0.toID == id }; data.relations = arr.isEmpty ? nil : arr }
         scheduleSave()
+    }
+
+    // MARK: 灵感碎片箱（Scratchpad）
+
+    var scraps: [StoryScrap] { (data.scraps ?? []).sorted { $0.pinned != $1.pinned ? $0.pinned : $0.createdAt > $1.createdAt } }
+    @discardableResult func addScrap(title: String = "", body: String) -> StoryScrap? {
+        let b = body.trimmingCharacters(in: .whitespacesAndNewlines); guard !b.isEmpty else { return nil }
+        let s = StoryScrap(title: title.trimmingCharacters(in: .whitespacesAndNewlines), body: b)
+        var arr = data.scraps ?? []; arr.insert(s, at: 0); data.scraps = arr; scheduleSave(); return s
+    }
+    func updateScrap(_ scrap: StoryScrap) {
+        guard var arr = data.scraps, let i = arr.firstIndex(where: { $0.id == scrap.id }) else { return }
+        arr[i] = scrap; data.scraps = arr; scheduleSave()
+    }
+    func deleteScrap(_ id: UUID) {
+        guard var arr = data.scraps else { return }
+        arr.removeAll { $0.id == id }; data.scraps = arr.isEmpty ? nil : arr; scheduleSave()
     }
 }
 

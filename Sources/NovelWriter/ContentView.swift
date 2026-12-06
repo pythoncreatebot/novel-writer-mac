@@ -40,7 +40,13 @@ struct ContentView: View {
                              spotlight: spotlight, autoPair: autoPair, focusMode: app.focusMode, showSprint: $showSprint)
                 if showInspector && !app.focusMode {
                     Divider()
-                    InspectorView(store: store, notes: store.notes) { app.activeSheet = .relationGraph }.frame(width: 316)
+                    InspectorView(
+                        store: store, notes: store.notes,
+                        onExpandGraph: { app.activeSheet = .relationGraph },
+                        onOpenStoryBoard: { app.activeSheet = .storyBoard },
+                        onRenameEntity: { app.openRenameEntity(initial: $0) },
+                        onInsertText: { app.insertIntoEditor($0) }
+                    ).frame(width: 316)
                 }
             }.background(Color(nsColor: format.theme.background))
         }
@@ -77,6 +83,8 @@ struct ContentView: View {
         case .quickSwitcher: QuickSwitcherSheet(app: app, store: store)
         case .bookshelf: BookshelfSheet(app: app)
         case .relationGraph: RelationGraphSheet(store: store, notes: store.notes)
+        case .storyBoard: StoryBoardSheet(store: store, notes: store.notes)
+        case .renameEntity: EntityRenameSheet(store: store, initialOld: app.prefilledRenameOld)
         case .newBook: NameSheet(title: "新建书", placeholder: "书名", initial: "", action: "创建") { app.newBook(title: $0) }
         case .renameBook: NameSheet(title: "重命名这本书", placeholder: "书名", initial: store.manifest.title, action: "确定") { app.renameBook($0) }
         }
@@ -89,37 +97,49 @@ struct ContentView: View {
                     Button { app.open(url) } label: { url == store.folder ? Label(app.title(of: url), systemImage: "checkmark") : Label(app.title(of: url), systemImage: "book") }
                 }
                 Divider()
-                Button("书架管理…") { app.activeSheet = .bookshelf }
+                Button("书架管理（切换/归档/封面）…") { app.activeSheet = .bookshelf }
                 Button("新建书…") { app.activeSheet = .newBook }
                 Button("导入书稿（TXT / Word）…") { app.activeSheet = .importBook }
                 Button("重命名这本书…") { app.activeSheet = .renameBook }
-            } label: { Label("书架", systemImage: "books.vertical") }.help("切换、新建或管理书架")
+            } label: { Label("书架", systemImage: "books.vertical").labelStyle(.titleAndIcon) }.help("切换、新建、导入或管理多本书稿")
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { store.addChapter() } label: { Label("新章节", systemImage: "square.and.pencil") }.help("新建章节 ⌘N")
-            Button { app.activeSheet = .quickSwitcher } label: { Label("快跳", systemImage: "bolt") }.help("快速跳转 ⌘P")
-            Button { app.prefilledSearchQuery = ""; app.activeSheet = .search } label: { Label("搜索", systemImage: "magnifyingglass") }.help("全书搜索替换 ⇧⌘F")
-            Button { app.activeSheet = .relationGraph } label: { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted") }.help("人物与势力关系图 ⌥⌘G")
-            Button { showFormat.toggle() } label: { Label("排版", systemImage: "textformat.size") }.help("字体、行距、主题")
+            Button { store.addChapter() } label: { Label("新章", systemImage: "square.and.pencil").labelStyle(.titleAndIcon) }.help("新建一章（⌘N）")
+            Button { app.activeSheet = .storyBoard } label: { Label("故事板", systemImage: "rectangle.grid.2x2").labelStyle(.titleAndIcon) }.help("卡片墙：一屏看全卷每章时间、地点、视角、梗概与伏笔（⌥⌘M）")
+            Button { app.activeSheet = .relationGraph } label: { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted").labelStyle(.titleAndIcon) }.help("人物与势力思维导图：写本章时自动亮出相关人物关系（⌥⌘G）")
+            Button { app.prefilledSearchQuery = ""; app.activeSheet = .search } label: { Label("搜索", systemImage: "magnifyingglass").labelStyle(.titleAndIcon) }.help("全书搜索正文、章名、大纲与设定，支持替换（⇧⌘F）")
+            Button { showFormat.toggle() } label: { Label("排版", systemImage: "textformat.size").labelStyle(.titleAndIcon) }.help("调整正文字体、字号、行距、纸张背景与栏宽")
                 .popover(isPresented: $showFormat, arrowEdge: .bottom) { FormatControls().padding(16).frame(width: FormatControls.panelWidth) }
-            Button { app.toggleFocus() } label: { Label("专注", systemImage: app.focusMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }.help("专注模式 ⇧⌘↩")
             Menu {
-                Button(store.referenceChapterID == nil ? "参考章节分屏对照…" : "关闭参考章节分屏") { app.toggleReferencePane() }
-                Button("码字冲刺…") { showSprint = true }
-                Button(app.speech.isSpeaking ? "停止朗读校对" : "从光标处朗读校对") { app.speakFromCurrentEditor() }
+                Section("写作与对照") {
+                    Button("查光标处设定卡（不切栏浮窗看资料）⌥⌘D") { app.lookupCodexAtCaret() }
+                    Button("快速跳转（搜章名/人物/书名）⌘P") { app.activeSheet = .quickSwitcher }
+                    Button(store.referenceChapterID == nil ? "左右对照前文（分屏看另一章）⌥⌘\\" : "关闭左右对照分屏") { app.toggleReferencePane() }
+                    Button(app.focusMode ? "退出全屏专注模式 ⇧⌘↩" : "全屏专注模式（隐藏左右栏）⇧⌘↩") { app.toggleFocus() }
+                    Button("码字冲刺（定时/定字倒计时）…") { showSprint = true }
+                    Button(app.speech.isSpeaking ? "停止语音朗读" : "语音朗读校对（听出错别字）⌥⌘R") { app.speakFromCurrentEditor() }
+                }
+                Section("防吃书与整理") {
+                    Button("书稿体检（防吃书/错字/久未收伏笔/口头禅）⌥⌘B") { app.activeSheet = .bookCheck }
+                    Button("全书联动改名（正文+设定+大纲同步改）…") { app.openRenameEntity() }
+                    Button("一键规范标点与空行（排版整理）⌥⌘L") { app.activeSheet = .cleanup }
+                    Button("本章历史版本（每 10 分钟自动留档）⌥⌘Y") { app.activeSheet = .history }
+                    Button("回收站（恢复已删章节）…") { app.activeSheet = .trash }
+                }
+                Section("导出与备份") {
+                    Button("复制本章（网文首行缩进格式）⌥⇧⌘C") { app.copyCurrentChapterForWeb() }
+                    Button("导出整书（TXT / Word / PDF / EPUB）⇧⌘E") { app.activeSheet = .export }
+                    Button("立即备份到 iCloud 云盘") { app.backup(silent: false) }
+                }
+                Section("编辑器手感") {
+                    Toggle("打字机滚动（打字行固定在屏幕正中）", isOn: $typewriter)
+                    Toggle("段落聚光灯（淡化非当前段，减少分心）", isOn: $spotlight)
+                    Toggle("中文引号/括号自动成对补全", isOn: $autoPair)
+                }
                 Divider()
-                Button("本章历史版本…") { app.activeSheet = .history }
-                Button("书稿体检…") { app.activeSheet = .bookCheck }
-                Button("排版整理…") { app.activeSheet = .cleanup }
-                Button("回收站…") { app.activeSheet = .trash }
-                Divider()
-                Button("复制本章（网文格式）") { app.copyCurrentChapterForWeb() }
-                Button("导出…") { app.activeSheet = .export }
-                Divider()
-                Toggle("打字机滚动", isOn: $typewriter); Toggle("段落聚光灯", isOn: $spotlight); Toggle("中文引号自动补全", isOn: $autoPair)
-                Button("立即备份") { app.backup(silent: false) }
-            } label: { Label("更多", systemImage: "ellipsis.circle") }
-            Button { showInspector.toggle() } label: { Label("资料栏", systemImage: "sidebar.right") }.help("设定库、大纲、关系图、统计 ⌥⌘0")
+                Button("功能上手指南（一眼看懂所有功能）…") { app.activeSheet = .welcome }
+            } label: { Label("工具", systemImage: "wrench.and.screwdriver").labelStyle(.titleAndIcon) }.help("查设定、防吃书体检、联动改名、对照分屏、导出与上手指南")
+            Button { showInspector.toggle() } label: { Label("资料栏", systemImage: "sidebar.right").labelStyle(.titleAndIcon) }.help("显示/隐藏右侧：设定库、大纲、灵感箱、关系图与统计（⌥⌘0）")
         }
     }
 }
@@ -142,8 +162,23 @@ private struct EditorColumn: View {
                 Divider()
             }
             HStack(spacing: 0) {
-                EditorView(store: store, chapterID: store.selectedChapterID, reloadToken: store.reloadToken,
-                           format: format, typewriter: typewriter, spotlight: spotlight, autoPair: autoPair) { handleAction($0) }
+                ZStack(alignment: .topTrailing) {
+                    EditorView(store: store, chapterID: store.selectedChapterID, reloadToken: store.reloadToken,
+                               format: format, typewriter: typewriter, spotlight: spotlight, autoPair: autoPair) { handleAction($0) }
+                    if let entry = app.quickLookupEntry {
+                        QuickLookupCard(app: app, store: store, entry: entry)
+                            .padding(14).transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    if let toast = app.toastMessage {
+                        Text(toast).font(.caption).foregroundStyle(.primary)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(.regularMaterial, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                            .padding(.bottom, 12)
+                    }
+                }
                 if let refID = store.referenceChapterID, !focusMode { Divider(); ReferencePane(store: store, chapterID: refID, theme: format.theme) }
             }
             if !focusMode {
@@ -157,6 +192,7 @@ private struct EditorColumn: View {
 
     private func handleAction(_ action: EditorView.EditorContextAction) {
         switch action {
+        case .quickLookupCard(let e): app.quickLookupEntry = e
         case .lookupCodex(let e):
             UserDefaults.standard.set(0, forKey: Pref.inspectorTab); UserDefaults.standard.set(true, forKey: Pref.showInspector); store.notes.revealEntryID = e.id
         case .addCodex(let name, let kind):
@@ -164,9 +200,87 @@ private struct EditorColumn: View {
             store.notes.data.codex.append(e); store.notes.scheduleSave()
             UserDefaults.standard.set(0, forKey: Pref.inspectorTab); UserDefaults.standard.set(true, forKey: Pref.showInspector); store.notes.revealEntryID = e.id
         case .searchBook(let q): app.prefilledSearchQuery = q; app.activeSheet = .search
+        case .renameEntity(let q): app.openRenameEntity(initial: q)
         case .speakFrom(let loc, let text): app.speech.speak(text, baseOffset: loc) { [weak app] in app?.highlightSpeechRange($0) }
         case .stopSpeaking: app.speech.stop()
         }
+    }
+}
+
+/// 正文内零打断浮窗速查卡（⌥⌘D 或右键触发）：一眼看清人物状态、最近演变与直接关系
+private struct QuickLookupCard: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var store: BookStore
+    let entry: CodexEntry
+
+    var body: some View {
+        let live = store.notes.data.codex.first { $0.id == entry.id } ?? entry
+        let rels = store.notes.relations(for: live.id)
+        let byID = Dictionary(store.notes.data.codex.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: live.kind.symbol).foregroundStyle(live.kind == .faction ? .orange : Color.accentColor)
+                Text(live.name.isEmpty ? "（未命名）" : live.name).font(.headline)
+                Text(live.kind.label).font(.caption2).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Color.primary.opacity(0.07), in: Capsule())
+                if let st = live.status, st != .active {
+                    Text(st.label).font(.caption2).foregroundStyle(st == .deceased ? .red : .secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 1).background((st == .deceased ? Color.red : Color.secondary).opacity(0.16), in: Capsule())
+                } else if live.kind == .foreshadow {
+                    Text(live.resolved ? "已回收" : "未回收").font(.caption2)
+                        .padding(.horizontal, 6).padding(.vertical, 1).background((live.resolved ? Color.green : Color.orange).opacity(0.18), in: Capsule())
+                }
+                Spacer()
+                Button { app.quickLookupEntry = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).keyboardShortcut(.escape, modifiers: [])
+            }
+            if let a = live.aliases, !a.isEmpty { Text("别名：\(a)").font(.caption).foregroundStyle(.secondary) }
+            if !live.detail.isEmpty { Text(live.detail).font(.callout).lineLimit(4) }
+            if let evs = live.events, !evs.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("最近演变").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(evs.suffix(3)) { ev in
+                        HStack(spacing: 4) {
+                            if let cid = ev.chapterID, let ch = store.chapter(cid) { Text(ch.title).font(.caption2).foregroundStyle(Color.accentColor) }
+                            Text(ev.note).font(.caption).lineLimit(1)
+                        }
+                    }
+                }
+            }
+            if !rels.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("人物/势力关系（\(rels.count)）").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(rels.prefix(4)) { r in
+                        let oid = r.fromID == live.id ? r.toID : r.fromID, arrow = !r.directed ? "↔" : (r.fromID == live.id ? "→" : "←")
+                        HStack(spacing: 4) {
+                            Circle().fill(r.tone.color).frame(width: 6, height: 6)
+                            Text("\(arrow) \(byID[oid]?.name ?? "?")").font(.caption.weight(.medium))
+                            Text(r.label).font(.caption2).foregroundStyle(r.tone.color)
+                        }
+                    }
+                }
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Button("编辑设定") {
+                    app.quickLookupEntry = nil
+                    UserDefaults.standard.set(0, forKey: Pref.inspectorTab); UserDefaults.standard.set(true, forKey: Pref.showInspector)
+                    store.notes.revealEntryID = live.id
+                }
+                if live.kind == .character || live.kind == .faction {
+                    Button("关系图") { app.quickLookupEntry = nil; app.activeSheet = .relationGraph }
+                }
+                if !live.name.isEmpty {
+                    Button("全书改名") { app.quickLookupEntry = nil; app.openRenameEntity(initial: live.name) }
+                }
+                Spacer()
+                Text("Esc 关闭").font(.caption2).foregroundStyle(.tertiary)
+            }.controlSize(.small)
+        }
+        .padding(12).frame(width: 310)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
     }
 }
 
