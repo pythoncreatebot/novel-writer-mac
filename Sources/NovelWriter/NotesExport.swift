@@ -76,6 +76,19 @@ enum NotesExport {
                 }
             }
         }
+        if let rels = notes.relations, !rels.isEmpty {
+            let nameOf = Dictionary(notes.codex.map { ($0.id, $0.name.isEmpty ? "（未命名）" : $0.name) }, uniquingKeysWith: { a, _ in a })
+            let valid = rels.filter { nameOf[$0.fromID] != nil && nameOf[$0.toID] != nil }
+            if !valid.isEmpty {
+                out += "\n## 人物与势力关系图谱（\(valid.count)）\n\n"
+                for r in valid {
+                    let a = nameOf[r.fromID]!, b = nameOf[r.toID]!
+                    let arrow = r.directed ? "→" : "↔"
+                    let extra = r.note.map { "（\($0)）" } ?? ""
+                    out += "- **\(a)** \(arrow) **\(b)**：\(r.label) [\(r.tone.label)]\(extra)\n"
+                }
+            }
+        }
         if outline.isEmpty && (notes.volumeOutlines ?? [:]).isEmpty && synopses.isEmpty && notes.codex.isEmpty {
             out += "\n（还没有设定、大纲或梗概）\n"
         }

@@ -449,6 +449,33 @@ final class BookStore: ObservableObject {
         }
     }
 
+    // MARK: 关系图节点位置持久化
+
+    var graphPositions: [UUID: GraphPoint] { bookState.graphPositions ?? [:] }
+
+    func setGraphPosition(_ pt: GraphPoint, for id: UUID) {
+        guard pt.x.isFinite && pt.y.isFinite else { return }
+        var map = bookState.graphPositions ?? [:]
+        map[id] = pt
+        bookState.graphPositions = map
+        scheduleStateSave()
+    }
+
+    func setGraphPositions(_ map: [UUID: GraphPoint]) {
+        let valid = map.filter { $0.value.x.isFinite && $0.value.y.isFinite }
+        bookState.graphPositions = valid.isEmpty ? nil : valid
+        persistStateNow()
+    }
+
+    func pruneGraphPositions(validIDs: Set<UUID>) {
+        guard let map = bookState.graphPositions else { return }
+        let kept = map.filter { validIDs.contains($0.key) }
+        if kept.count != map.count {
+            bookState.graphPositions = kept.isEmpty ? nil : kept
+            scheduleStateSave()
+        }
+    }
+
     // MARK: 历史版本（时间梯度清理 + 锁定里程碑永不淘汰）
 
     struct Snapshot: Identifiable, Hashable {
@@ -1087,6 +1114,58 @@ final class NotesStore: ObservableObject {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return nil }
         return data.codex.first { e in CodexMentions.names(of: e).contains { $0.caseInsensitiveCompare(q) == .orderedSame } }
+    }
+
+    // MARK: 关系图谱增删（强制不变量：无自环、无悬空边）
+
+    @discardableResult
+    func addRelation(from: UUID, to: UUID, label: String, tone: RelationTone = .neutral,
+                     directed: Bool = true, chapterID: UUID? = nil, note: String? = nil) -> CodexRelation? {
+        guard from != to else { return nil }
+        let ids = Set(data.codex.map(\.id))
+        guard ids.contains(from), ids.contains(to) else { return nil }
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rel = CodexRelation(fromID: from, toID: to,
+                                label: cleanLabel.isEmpty ? "关联" : cleanLabel,
+                                tone: tone, directed: directed, chapterID: chapterID,
+                                note: (cleanNote?.isEmpty == false) ? cleanNote : nil)
+        var arr = data.relations ?? []
+        arr.append(rel)
+        data.relations = arr
+        scheduleSave()
+        return rel
+    }
+
+    func updateRelation(_ rel: CodexRelation) {
+        guard rel.fromID != rel.toID, var arr = data.relations,
+              let i = arr.firstIndex(where: { $0.id == rel.id }) else { return }
+        let ids = Set(data.codex.map(\.id))
+        guard ids.contains(rel.fromID), ids.contains(rel.toID) else { return }
+        arr[i] = rel
+        data.relations = arr
+        scheduleSave()
+    }
+
+    func removeRelation(_ id: UUID) {
+        guard var arr = data.relations else { return }
+        arr.removeAll { $0.id == id }
+        data.relations = arr.isEmpty ? nil : arr
+        scheduleSave()
+    }
+
+    func relations(for entryID: UUID) -> [CodexRelation] {
+        (data.relations ?? []).filter { $0.fromID == entryID || $0.toID == entryID }
+    }
+
+    /// 删除设定条目并级联清理所有指向它的关系边（消除悬空边）
+    func deleteCodexEntry(_ id: UUID) {
+        data.codex.removeAll { $0.id == id }
+        if var arr = data.relations {
+            arr.removeAll { $0.fromID == id || $0.toID == id }
+            data.relations = arr.isEmpty ? nil : arr
+        }
+        scheduleSave()
     }
 }
 

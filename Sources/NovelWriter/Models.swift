@@ -58,11 +58,12 @@ struct BookManifest: Codable {
 // MARK: - 设定库与大纲（notes.json）
 
 enum CodexKind: String, Codable, CaseIterable, Identifiable {
-    case character, place, foreshadow, other
+    case character, faction, place, foreshadow, other
     var id: String { rawValue }
     var label: String {
         switch self {
         case .character: return "人物"
+        case .faction: return "势力"
         case .place: return "地点"
         case .foreshadow: return "伏笔"
         case .other: return "其他"
@@ -71,11 +72,38 @@ enum CodexKind: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .character: return "person"
+        case .faction: return "flag.2.crossed"
         case .place: return "map"
         case .foreshadow: return "sparkle"
         case .other: return "note.text"
         }
     }
+}
+
+/// 关系性质（用于关系图连线颜色与语义区分）
+enum RelationTone: String, Codable, CaseIterable, Identifiable, Hashable {
+    case ally, hostile, neutral, secret
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .ally: return "盟友/亲友"
+        case .hostile: return "敌对/仇敌"
+        case .neutral: return "中立/关联"
+        case .secret: return "暗线/隐秘"
+        }
+    }
+}
+
+/// 人物/势力之间的结构化关系边（支持有向/双向、颜色性质、建立章节与备注）
+struct CodexRelation: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var fromID: UUID
+    var toID: UUID
+    var label: String
+    var tone: RelationTone = .neutral
+    var directed: Bool = true
+    var chapterID: UUID? = nil
+    var note: String? = nil
 }
 
 enum CodexStatus: String, Codable, CaseIterable, Identifiable, Hashable {
@@ -130,9 +158,16 @@ struct BookNotes: Codable {
     var ignoredNames: [String]? = nil
     /// 自定义敏感词/自查词表；可选
     var customSensitiveWords: [String]? = nil
+    /// 人物与势力关系边（思维导图/关系图）；可选，兼容旧 notes.json
+    var relations: [CodexRelation]? = nil
 }
 
-// MARK: - 书稿本地界面状态（state.json：阅读位置、卷折叠、锁定里程碑）
+// MARK: - 书稿本地界面状态（state.json：阅读位置、卷折叠、锁定里程碑、关系图布局）
+
+struct GraphPoint: Codable, Equatable, Hashable, Sendable {
+    var x: Double
+    var y: Double
+}
 
 struct BookState: Codable, Equatable {
     struct Pos: Codable, Equatable {
@@ -144,6 +179,8 @@ struct BookState: Codable, Equatable {
     var collapsedVolumes: [UUID] = []
     /// 锁定的里程碑快照："<chapterID>/<filename>" -> 备注名称（不被自动清理）
     var pinnedSnapshots: [String: String] = [:]
+    /// 关系图用户手动拖拽后的节点坐标（可选，兼容旧 state.json）
+    var graphPositions: [UUID: GraphPoint]? = nil
 }
 
 // MARK: - 统计（stats.json）

@@ -387,4 +387,127 @@ final class MillionWordInvariantTests: XCTestCase {
         XCTAssertLessThan(searchWarm, 100)
         XCTAssertLessThan(backupSkip, 200)
     }
+
+    // MARK: I20 关系图完整性（无自环、无悬空边、删条目级联清理、持久化）
+
+    func testRelationGraphIntegrityAndCascadeDelete() throws {
+        try Prop.forAll("I20：关系图拒自环/拒非法ID；删设定条目自动级联清关系和节点坐标；重开书原样恢复", iterations: 40, maxSize: 15) { r, size in
+            let (store, f) = try TempBook.store([("卷", [("第一章", "沈砚与顾长风")])])
+            defer { try? FileManager.default.removeItem(at: f) }
+            var ids: [UUID] = []
+            for i in 0..<r.int(2...max(2, size)) {
+                let kind: CodexKind = r.chance(0.65) ? .character : .faction
+                let e = CodexEntry(kind: kind, name: "条目\(i)")
+                store.notes.data.codex.append(e)
+                ids.append(e.id)
+                store.setGraphPosition(GraphPoint(x: Double(i * 40), y: Double(i * 25)), for: e.id)
+            }
+            // 自环与不存在的 ID 必须被拒
+            if store.notes.addRelation(from: ids[0], to: ids[0], label: "自环") != nil { return "允许了自环边" }
+            if store.notes.addRelation(from: ids[0], to: UUID(), label: "悬空") != nil { return "允许了悬空终点" }
+
+            for _ in 0..<r.int(2...(size * 2)) {
+                let a = r.pick(ids), b = r.pick(ids)
+                if a == b { continue }
+                _ = store.notes.addRelation(from: a, to: b, label: r.pick(["师徒", "死敌", "隶属", "结盟"]),
+                                            tone: r.pick(RelationTone.allCases), directed: r.chance(0.7))
+            }
+
+            // 随机删掉一半条目，检查级联清理
+            let toDelete = Array(r.shuffled(ids).prefix(ids.count / 2))
+            for del in toDelete {
+                store.notes.deleteCodexEntry(del)
+                store.pruneGraphPositions(validIDs: Set(store.notes.data.codex.map(\.id)))
+            }
+            let live = Set(store.notes.data.codex.map(\.id))
+            for rel in store.notes.data.relations ?? [] {
+                if !live.contains(rel.fromID) || !live.contains(rel.toID) { return "删条目后残留悬空边：\(rel)" }
+                if rel.fromID == rel.toID { return "出现自环边" }
+            }
+            for k in store.graphPositions.keys where !live.contains(k) { return "残留已删条目的节点坐标" }
+
+            // 写盘重开完全一致
+            store.notes.saveNow()
+            store.drainIO()
+            let reopened = BookStore(folder: f, defaultTitle: "x")
+            if let d = diff(reopened.notes.data.relations ?? [], store.notes.data.relations ?? [], "重开后关系边") { return d }
+            return diff(reopened.graphPositions, store.graphPositions, "重开后节点坐标")
+        }
+    }
+
+    // MARK: I21 思维导图布局确定性与无 NaN/无重合不变量
+
+    func testMindMapLayoutIsDeterministicFiniteAndNonOverlapping() {
+        Prop.forAll("I21：任意随机图布局结果确定性一致、坐标全有限、任意两节点不重合", iterations: 60, maxSize: 28) { r, size in
+            let n = r.int(0...size)
+            let ids = (0..<n).map { _ in UUID() }
+            var edges: [GraphEdge] = []
+            if n >= 2 {
+                for i in 0..<r.int(0...(n * 2)) {
+                    let a = r.pick(ids), b = r.pick(ids)
+                    if a == b { continue }
+                    edges.append(GraphEdge(id: "e\(i)", relationID: UUID(), fromID: a, toID: b,
+                                           label: "联", tone: .neutral, directed: true, chapterID: nil, note: nil))
+                }
+            }
+            let canvas = CGSize(width: 800, height: 560)
+            let p1 = GraphLayout.compute(nodeIDs: ids, edges: edges, canvasSize: canvas, respectSaved: false)
+            let p2 = GraphLayout.compute(nodeIDs: ids, edges: edges, canvasSize: canvas, respectSaved: false)
+            if let d = diff(p1, p2, "同图两次自动布局不一致（非确定性）") { return d }
+            if p1.count != n { return "布局节点数 \(p1.count) ≠ \(n)" }
+            for (id, pt) in p1 {
+                if !pt.x.isFinite || !pt.y.isFinite { return "节点 \(id) 坐标出现 NaN/Inf" }
+            }
+            for i in 0..<ids.count {
+                let a = p1[ids[i]]!
+                for j in (i + 1)..<ids.count {
+                    let b = p1[ids[j]]!
+                    let dist = hypot(a.x - b.x, a.y - b.y)
+                    if dist < 1.0 { return "两节点重合（距离 \(dist)）" }
+                }
+            }
+            return nil
+        }
+    }
+
+    // MARK: I22 「仅看本章相关」子图封闭性与 1-hop 提醒正确性
+
+    func testChapterScopedGraphSubgraphClosureAndOneHopRecall() {
+        Prop.forAll("I22：本章关系图只含本章出场节点及其 1-hop 邻居，且所有返回边两端点均在返回节点集内（无断边）", iterations: 80, maxSize: 16) { r, size in
+            let names = ["沈砚", "林晚晴", "顾长风", "青云宗", "血煞盟", "欧阳青", "苏晚", "玄天阁", "白虎堂", "慕容雪", "陆明", "黑风寨"]
+            let k = r.int(2...min(names.count, max(2, size)))
+            var codex: [CodexEntry] = []
+            for i in 0..<k {
+                let kind: CodexKind = names[i].hasSuffix("宗") || names[i].hasSuffix("盟") || names[i].hasSuffix("阁") || names[i].hasSuffix("堂") || names[i].hasSuffix("寨") ? .faction : .character
+                codex.append(CodexEntry(kind: kind, name: names[i]))
+            }
+            var rels: [CodexRelation] = []
+            for _ in 0..<r.int(1...(k * 2)) {
+                let a = r.pick(codex).id, b = r.pick(codex).id
+                if a != b { rels.append(CodexRelation(fromID: a, toID: b, label: "关系", tone: r.pick(RelationTone.allCases))) }
+            }
+            // 随机把 1~3 个人物/势力写进当前章正文
+            let mentioned = Array(r.shuffled(codex).prefix(r.int(1...min(3, k))))
+            let chapterText = mentioned.map { "这一章里\($0.name)出现了。" }.joined(separator: "\n")
+
+            for mode in GraphMode.allCases {
+                let g = RelationGraphEngine.build(codex: codex, relations: rels, mode: mode,
+                                                  chapterText: chapterText, onlyChapter: true)
+                let nodeSet = Set(g.nodes.map(\.id))
+                // 封闭性：绝无悬空边或自环
+                for e in g.edges {
+                    if !nodeSet.contains(e.fromID) || !nodeSet.contains(e.toID) { return "模式 \(mode) 返回断边" }
+                    if e.fromID == e.toID { return "模式 \(mode) 返回自环边" }
+                }
+                // 本章出现的匹配模式条目都必须在 activeChapterIDs 且在返回节点集里
+                for m in mentioned {
+                    let inMode = (mode == .all) || (mode == .characters && m.kind == .character) || (mode == .factions && m.kind == .faction)
+                    if inMode && (!g.activeChapterIDs.contains(m.id) || !nodeSet.contains(m.id)) {
+                        return "本章出场「\(m.name)」未出现在模式 \(mode) 的提醒子图里"
+                    }
+                }
+            }
+            return nil
+        }
+    }
 }

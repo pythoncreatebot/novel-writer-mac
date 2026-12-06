@@ -52,7 +52,7 @@ struct ContentView: View {
                              focusMode: app.focusMode)
                 if showInspector && !app.focusMode {
                     Divider()
-                    InspectorView(store: store, notes: store.notes)
+                    InspectorView(store: store, notes: store.notes) { app.showRelationGraph = true }
                         .frame(width: 310)
                 }
             }
@@ -72,6 +72,7 @@ struct ContentView: View {
         .sheet(isPresented: $app.showWelcome) { WelcomeSheet(app: app) }
         .sheet(isPresented: $app.showQuickSwitcher) { QuickSwitcherSheet(app: app, store: store) }
         .sheet(isPresented: $app.showBookshelf) { BookshelfSheet(app: app) }
+        .sheet(isPresented: $app.showRelationGraph) { RelationGraphSheet(store: store, notes: store.notes) }
         .onAppear {
             let d = UserDefaults.standard
             guard !d.bool(forKey: "didShowWelcome"), !SelfTest.isActive else { return }
@@ -138,6 +139,8 @@ struct ContentView: View {
                 .help("全书搜索替换 ⇧⌘F")
             Button { app.toggleReferencePane() } label: { Label("对照", systemImage: "rectangle.split.2x1") }
                 .help("打开/关闭参考章节分屏 ⌥⌘\\")
+            Button { app.showRelationGraph = true } label: { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted") }
+                .help("人物与势力关系图（思维导图） ⌥⌘G")
             Button { showSprint.toggle() } label: { Label("冲刺", systemImage: "timer") }
                 .help("码字冲刺计时 / 定字")
                 .popover(isPresented: $showSprint, arrowEdge: .bottom) {

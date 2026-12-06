@@ -76,6 +76,7 @@ final class AppModel: ObservableObject {
     @Published var showWelcome = false
     @Published var showQuickSwitcher = false
     @Published var showBookshelf = false
+    @Published var showRelationGraph = false
     /// 从编辑器右键唤起全书搜索时预填的关键词
     @Published var prefilledSearchQuery = ""
     /// 拖到窗口上的书稿文件，导入面板打开时读取
@@ -378,9 +379,11 @@ struct AppCommands: Commands {
                 d.set(!d.bool(forKey: Pref.showInspector), forKey: Pref.showInspector)
             }
             .keyboardShortcut("0", modifiers: [.command, .option])
+            Button("人物与势力关系图…") { app.showRelationGraph = true }
+                .keyboardShortcut("g", modifiers: [.command, .option])
             Menu("资料栏") {
-                ForEach(0..<3, id: \.self) { i in
-                    Button(["设定库", "大纲", "统计"][i]) {
+                ForEach(0..<4, id: \.self) { i in
+                    Button(["设定库", "大纲", "关系图", "统计"][i]) {
                         let d = UserDefaults.standard
                         d.set(i, forKey: Pref.inspectorTab)
                         d.set(true, forKey: Pref.showInspector)

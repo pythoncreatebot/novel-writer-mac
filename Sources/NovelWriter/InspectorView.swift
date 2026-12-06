@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// 右侧资料栏：设定库 / 大纲与时间线 / 字数统计
+/// 右侧资料栏：设定库 / 大纲与时间线 / 关系图 / 字数统计
 struct InspectorView: View {
     let store: BookStore
     @ObservedObject var notes: NotesStore
+    var onExpandGraph: () -> Void = {}
     @AppStorage(Pref.inspectorTab) private var tab = 0
 
     var body: some View {
@@ -11,7 +12,8 @@ struct InspectorView: View {
             Picker("", selection: $tab) {
                 Text("设定库").tag(0)
                 Text("大纲").tag(1)
-                Text("统计").tag(2)
+                Text("关系图").tag(2)
+                Text("统计").tag(3)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -20,6 +22,7 @@ struct InspectorView: View {
             switch tab {
             case 0: CodexPanel(store: store, notes: notes, people: store.people)
             case 1: OutlinePanel(store: store, notes: notes)
+            case 2: RelationInspectorPanel(store: store, notes: notes, onExpand: onExpandGraph)
             default: StatsPanel(store: store, stats: store.stats)
             }
         }
@@ -72,29 +75,32 @@ private struct CodexPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 5) {
-                Button { inChapter = true; selected = nil; selectedTag = nil; refreshChapterText() } label: {
-                    Text("本章")
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(inChapter ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .help("本章正文里出现过的人物、地点、伏笔")
-                ForEach(CodexKind.allCases) { k in
-                    Button { kind = k; inChapter = false; selected = nil; selectedTag = nil } label: {
-                        HStack(spacing: 2) {
-                            Text(k.label)
-                            if k == .character && pendingCount > 0 {
-                                Text("\(pendingCount)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                            }
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        Button { inChapter = true; selected = nil; selectedTag = nil; refreshChapterText() } label: {
+                            Text("本章").font(.callout)
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(inChapter ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
                         }
-                        .lineLimit(1).fixedSize()
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(!inChapter && kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
+                        .buttonStyle(.plain)
+                        .help("本章正文里出现过的人物、势力、地点、伏笔")
+                        ForEach(CodexKind.allCases) { k in
+                            Button { kind = k; inChapter = false; selected = nil; selectedTag = nil } label: {
+                                HStack(spacing: 2) {
+                                    Text(k.label).font(.callout)
+                                    if k == .character && pendingCount > 0 {
+                                        Text("\(pendingCount)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .lineLimit(1).fixedSize()
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(!inChapter && kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
-                Spacer()
                 Button { add() } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderless)
                     .help("新增\(kind.label)")
@@ -328,8 +334,8 @@ private struct CodexPanel: View {
         }
         Divider()
         Button("删除", role: .destructive) {
-            notes.data.codex.removeAll { $0.id == e.id }
-            notes.scheduleSave()
+            notes.deleteCodexEntry(e.id)
+            store.pruneGraphPositions(validIDs: Set(notes.data.codex.map(\.id)))
         }
     }
 
@@ -358,6 +364,7 @@ private struct CodexEditor: View {
     @State private var confirmDelete = false
     @State private var mentions: [CodexMention]?
     @State private var newEventNote = ""
+    @State private var showAddRelation = false
     @AppStorage("codexShowMentions") private var showMentions = true
 
     var body: some View {
@@ -426,6 +433,9 @@ private struct CodexEditor: View {
                     }
                 }
 
+                if entry.kind == .character || entry.kind == .faction {
+                    relationsSection
+                }
                 eventsSection
                 mentionsSection
             }
@@ -433,11 +443,42 @@ private struct CodexEditor: View {
         }
         .onChange(of: entry) { _ in notes.scheduleSave() }
         .task(id: CodexMentions.names(of: entry)) { await loadMentions() }
+        .sheet(isPresented: $showAddRelation) {
+            RelationEditorSheet(store: store, notes: notes, initialFromID: entry.id)
+        }
         .confirmationDialog("删除这个条目？", isPresented: $confirmDelete) {
             Button("删除", role: .destructive) {
                 let id = entry.id; close()
-                notes.data.codex.removeAll { $0.id == id }
-                notes.scheduleSave()
+                notes.deleteCodexEntry(id)
+                store.pruneGraphPositions(validIDs: Set(notes.data.codex.map(\.id)))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var relationsSection: some View {
+        let rels = notes.relations(for: entry.id)
+        let byID = Dictionary(notes.data.codex.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("人物/势力关系（\(rels.count)）").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("+ 加关系") { showAddRelation = true }
+                    .buttonStyle(.borderless).font(.caption)
+            }
+            ForEach(rels) { r in
+                let otherID = r.fromID == entry.id ? r.toID : r.fromID
+                let otherName = byID[otherID]?.name ?? "?"
+                let arrow = !r.directed ? "↔" : (r.fromID == entry.id ? "→" : "←")
+                HStack(spacing: 4) {
+                    Circle().fill(r.tone.color).frame(width: 6, height: 6)
+                    Button("\(arrow) \(otherName)") { openEntry(otherID) }
+                        .buttonStyle(.plain).font(.caption.weight(.medium))
+                    Text(r.label).font(.caption2).foregroundStyle(r.tone.color)
+                    Spacer()
+                    Button { notes.removeRelation(r.id) } label: { Image(systemName: "xmark").font(.caption2) }
+                        .buttonStyle(.borderless)
+                }
             }
         }
     }
