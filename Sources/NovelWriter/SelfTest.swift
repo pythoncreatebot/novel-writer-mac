@@ -193,6 +193,8 @@ enum SelfTest {
         app.showSearch = true; await sleep(1.2); await shotSheet("07-全书搜索替换"); app.showSearch = false; await sleep(0.8)
         app.showHistory = true; await sleep(1.2); await shotSheet("08-历史版本"); app.showHistory = false; await sleep(0.8)
         app.showExport = true; await sleep(1.2); await shotSheet("09-导出"); app.showExport = false; await sleep(0.8)
+        await shotFormatPanel("11-排版面板-浅色", dark: false)
+        await shotFormatPanel("11b-排版面板-深色", dark: true)
 
         // 10. 主题与专注模式
         UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme)
@@ -353,6 +355,34 @@ enum SelfTest {
         }
         check("弹窗 \(name)", true)
         savePNG(view, name)
+    }
+
+    /// 排版弹窗：按工具栏弹窗的同样宽度单独放进一个小窗截图，并核对内容宽度放得下（不截断分段控件）
+    private static func shotFormatPanel(_ name: String, dark: Bool) async {
+        let natural = NSHostingView(rootView: FormatControls().padding(16).fixedSize())
+        let need = natural.fittingSize.width
+        check("排版面板放得下 \(dark ? "深色" : "浅色")", need <= FormatControls.panelWidth + 0.5,
+              "内容需要 \(Int(need)) / 弹窗 \(Int(FormatControls.panelWidth))")
+
+        // cacheDisplay 不画窗口底色，要自己铺一层，否则深色截图是透明底上的白字
+        let host = NSHostingView(rootView: FormatControls().padding(16).frame(width: FormatControls.panelWidth)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let size = host.fittingSize
+        let panel = NSPanel(contentRect: NSRect(x: 60, y: 60, width: size.width, height: size.height),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        panel.backgroundColor = .windowBackgroundColor
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        await sleep(0.8)
+        host.layoutSubtreeIfNeeded()
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
+            }
+        }
+        panel.orderOut(nil)
     }
 
     /// 把 PDF 第一页渲染成 PNG，检查排版和页脚
