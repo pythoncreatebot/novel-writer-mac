@@ -217,9 +217,34 @@ enum Importer {
         return total == 0 ? 0 : Double(good) / Double(total)
     }
 
+    /// 按行切开，换行符和 NSString.enumerateLines 一致（\n、\r、\r\n、U+0085、U+2028、U+2029），
+    /// 末尾的换行不多出一个空行。直接在 Swift 字符串上切：enumerateLines 切出的是桥接字符串，
+    /// 之后拼接、修剪每个字都要走一次 Objective-C 调用，几十万字导入慢好几倍。
+    static func splitLines(_ s: String) -> [String] {
+        var s = s
+        s.makeContiguousUTF8()   // 从 NSString 来的（RTF、GB18030 解码）先转成原生字符串
+        let us = s.unicodeScalars
+        var out: [String] = []
+        var start = us.startIndex
+        var i = start
+        while i < us.endIndex {
+            switch us[i] {
+            case "\n", "\r", "\u{85}", "\u{2028}", "\u{2029}":
+                out.append(String(us[start..<i]))
+                var next = us.index(after: i)
+                if us[i] == "\r", next < us.endIndex, us[next] == "\n" { next = us.index(after: next) }
+                start = next
+                i = next
+            default:
+                i = us.index(after: i)
+            }
+        }
+        if start < us.endIndex { out.append(String(us[start..<us.endIndex])) }
+        return out
+    }
+
     static func textLines(_ s: String) -> [SourceLine] {
-        var lines: [SourceLine] = []
-        s.enumerateLines { line, _ in lines.append(SourceLine(text: line)) }
+        let lines = splitLines(s).map { SourceLine(text: $0) }
         // Markdown 标题：# 第一卷 / ## 第一章
         return lines.map { l in
             // 绝大多数行不以 # 开头：先看第一个非空格字符，免得每行都复制一遍
@@ -310,7 +335,12 @@ enum Importer {
     /// 优先认“第X章/第X卷”等标题；认不出时退回到 Word/Markdown 的标题样式；
     /// 都没有就整篇按长度切成若干部分，免得一章几十万字。
     static func split(_ lines: [SourceLine], title: String) -> ImportedBook {
-        let cleaned = lines.map { SourceLine(text: clean($0.text), headingLevel: $0.headingLevel) }
+        // clean 里的 trimmingCharacters 返回桥接字符串：转成原生的，后面拼接整章正文快得多
+        let cleaned = lines.map { l -> SourceLine in
+            var t = clean(l.text)
+            t.makeContiguousUTF8()
+            return SourceLine(text: t, headingLevel: l.headingLevel)
+        }
         let regexChapters = cleaned.filter { isChapterTitle($0.text) }.count
         let headingLevels = Set(cleaned.compactMap(\.headingLevel))
         let numeric = regexChapters == 0 && headingLevels.isEmpty ? numericTitleIndices(cleaned) : []
