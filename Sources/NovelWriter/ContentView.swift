@@ -139,7 +139,7 @@ struct ContentView: View {
             Button { showFormat.toggle() } label: { Label("排版", systemImage: "textformat.size") }
                 .help("字体、字号、行距、背景")
                 .popover(isPresented: $showFormat, arrowEdge: .bottom) {
-                    FormatControls().padding(16).frame(width: 340)
+                    FormatControls().padding(16).frame(width: FormatControls.panelWidth)
                 }
             Button { app.toggleFocus() } label: {
                 Label("专注", systemImage: app.focusMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
