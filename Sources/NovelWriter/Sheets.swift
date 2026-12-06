@@ -1,24 +1,85 @@
 import AppKit
 import SwiftUI
 
-// MARK: - 共享轻量化 UI 组件（消除重复样板与双层厚重分段控件）
+// MARK: - macOS 原生质感与动效原语（自动遵守系统「减弱动态效果」与 macOS 26 液态玻璃适配）
 
-/// 轻量化子标签栏（用于资料栏二级切换，避免两排厚重 macOS 分段控件上下堆叠）
+enum Motion {
+    static let snappy = Animation.spring(response: 0.24, dampingFraction: 0.86)
+    static let smooth = Animation.spring(response: 0.32, dampingFraction: 0.85)
+    static let graph = Animation.spring(response: 0.40, dampingFraction: 0.82)
+    static func resolve(_ anim: Animation, reduceMotion: Bool) -> Animation? { reduceMotion ? nil : anim }
+}
+
+/// 按压轻微回弹按钮样式（卡片、色块、指南项通用，贴近 macOS 触感反馈）
+struct SpringPressButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var scale: CGFloat = 0.985
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1.0)
+            .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: configuration.isPressed)
+    }
+}
+
+/// 悬停微亮与轻阴影卡片修饰器（用于故事板、上手指南、书架与关系节点）
+struct HoverCardModifier: ViewModifier {
+    var cornerRadius: CGFloat = 10
+    var highlighted: Bool = false
+    var hoverScale: CGFloat = 1.01
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(Color(nsColor: .controlBackgroundColor).opacity(hovered ? 0.96 : 0.78))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(
+                        highlighted ? Color.accentColor : Color.primary.opacity(hovered ? 0.20 : 0.09),
+                        lineWidth: highlighted ? 1.8 : 1
+                    )
+            )
+            .shadow(color: .black.opacity(hovered ? 0.11 : 0.04), radius: hovered ? 8 : 2, y: hovered ? 3 : 1)
+            .scaleEffect(hovered && !reduceMotion ? hoverScale : 1.0)
+            .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: hovered)
+            .onHover { hovered = $0 }
+    }
+}
+
+/// 轻量化子标签栏（带苹果标志性 matchedGeometryEffect 滑动高亮胶囊 + 悬停微亮）
 struct SubTabBar<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
+    @Namespace private var pillNS
+    @State private var hovered: T?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(items, id: \.0) { value, title in
                 let on = selection == value
-                Button { selection = value } label: {
+                Button {
+                    withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) { selection = value }
+                } label: {
                     Text(title)
                         .font(.callout.weight(on ? .medium : .regular))
-                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
-                        .padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(on ? Color.accentColor.opacity(0.14) : Color.clear, in: Capsule())
+                        .foregroundStyle(on ? Color.accentColor : (hovered == value ? Color.primary : Color.secondary))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background {
+                            if on {
+                                Capsule().fill(Color.accentColor.opacity(0.15))
+                                    .matchedGeometryEffect(id: "subtab-pill", in: pillNS)
+                            } else if hovered == value {
+                                Capsule().fill(Color.primary.opacity(0.06))
+                            }
+                        }
                         .contentShape(Capsule())
-                }.buttonStyle(.plain)
+                }
+                .buttonStyle(.plain)
+                .onHover { h in hovered = h ? value : (hovered == value ? nil : hovered) }
             }
             Spacer(minLength: 0)
         }
@@ -44,8 +105,30 @@ struct ChapterPicker: View {
 extension View {
     /// 统一柔和卡片输入框边框（适配浅色/深色外观）
     func noteCardStyle() -> some View {
-        self.background(Color(nsColor: .textBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+        self.background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+    }
+
+    func hoverCard(cornerRadius: CGFloat = 10, highlighted: Bool = false, hoverScale: CGFloat = 1.01) -> some View {
+        modifier(HoverCardModifier(cornerRadius: cornerRadius, highlighted: highlighted, hoverScale: hoverScale))
+    }
+
+    /// 跨版本原生玻璃材质：macOS 26 (Xcode 27+) 自动启用 Liquid Glass，macOS 13–15 优雅回退为毛玻璃 + 高光描边
+    @ViewBuilder
+    func adaptiveGlass<S: InsettableShape>(in shape: S) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.regularMaterial, in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8))
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        }
+        #else
+        self.background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        #endif
     }
 }
 

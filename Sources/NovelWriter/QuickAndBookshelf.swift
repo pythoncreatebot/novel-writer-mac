@@ -342,10 +342,9 @@ struct WelcomeSheet: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(11).frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-        }.buttonStyle(.plain)
+            .hoverCard(cornerRadius: 11, hoverScale: 1.015)
+            .contentShape(RoundedRectangle(cornerRadius: 11))
+        }.buttonStyle(SpringPressButtonStyle())
     }
 }
 
@@ -354,6 +353,7 @@ struct StoryBoardSheet: View {
     @ObservedObject var store: BookStore
     @ObservedObject var notes: NotesStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var volumeFilter: UUID? = nil
     @State private var statusFilter: ChapterStatus? = nil
     @State private var query = ""
@@ -409,6 +409,7 @@ struct StoryBoardSheet: View {
                                         chapterCard(ch, in: v, index: idx, total: chs.count, grouped: grouped)
                                     }
                                 }
+                                .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: chs.map(\.id))
                             }
                         }
                     }
@@ -448,17 +449,24 @@ struct StoryBoardSheet: View {
                 }.menuStyle(.borderlessButton).fixedSize().font(.caption2)
                 Spacer()
                 if query.isEmpty && statusFilter == nil {
-                    Button { store.insertChapter(ch.id, intoVolume: vol.id, at: max(0, index - 1)) } label: { Image(systemName: "chevron.left") }
+                    Button {
+                        withAnimation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion)) {
+                            store.insertChapter(ch.id, intoVolume: vol.id, at: max(0, index - 1))
+                        }
+                    } label: { Image(systemName: "chevron.left") }
                         .buttonStyle(.borderless).font(.caption2).disabled(index == 0).help("向前移一章")
-                    Button { store.insertChapter(ch.id, intoVolume: vol.id, at: min(vol.chapters.count, index + 2)) } label: { Image(systemName: "chevron.right") }
+                    Button {
+                        withAnimation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion)) {
+                            store.insertChapter(ch.id, intoVolume: vol.id, at: min(vol.chapters.count, index + 2))
+                        }
+                    } label: { Image(systemName: "chevron.right") }
                         .buttonStyle(.borderless).font(.caption2).disabled(index + 1 >= total).help("向后移一章")
                 }
                 Button("去写") { store.selectedChapterID = ch.id; dismiss() }.controlSize(.mini)
             }
         }
         .padding(10).frame(minHeight: 142, alignment: .topLeading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isCur ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: isCur ? 1.8 : 1))
+        .hoverCard(cornerRadius: 10, highlighted: isCur, hoverScale: 1.015)
     }
 }
 

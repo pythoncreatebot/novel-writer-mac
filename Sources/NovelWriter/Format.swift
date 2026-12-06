@@ -92,6 +92,8 @@ struct FormatControls: View {
     @AppStorage(Pref.theme) private var theme = EditorTheme.autoRaw
     @AppStorage(Pref.columnWidth) private var columnWidth = 760.0
     @AppStorage(Pref.appearance) private var appearance = AppAppearance.system.rawValue
+    @State private var hoveredTheme: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -144,8 +146,10 @@ struct FormatControls: View {
     }
 
     private func swatch(raw: String, title: String, themes: [EditorTheme]) -> some View {
-        let on = theme == raw
-        return Button { theme = raw } label: {
+        let on = theme == raw, hov = hoveredTheme == raw
+        return Button {
+            withAnimation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion)) { theme = raw }
+        } label: {
             VStack(spacing: 4) {
                 HStack(spacing: 0) {
                     ForEach(themes) { t in Color(nsColor: t.background).overlay(Text("文").font(.system(size: 12)).foregroundStyle(Color(nsColor: t.text))) }
@@ -153,8 +157,15 @@ struct FormatControls: View {
                 .frame(width: 44, height: 30).clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: on ? 2.5 : 0).padding(-3))
+                .scaleEffect(hov && !reduceMotion ? 1.05 : 1.0)
+                .shadow(color: .black.opacity(hov ? 0.14 : 0), radius: 4, y: 2)
                 Text(title).font(.caption).foregroundStyle(on ? Color.primary : Color.secondary).lineLimit(1).fixedSize()
             }.frame(width: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("背景：\(title)").accessibilityAddTraits(on ? .isSelected : [])
+        }
+        .buttonStyle(SpringPressButtonStyle(scale: 0.95))
+        .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: on)
+        .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: hov)
+        .onHover { h in hoveredTheme = h ? raw : (hoveredTheme == raw ? nil : hoveredTheme) }
+        .accessibilityLabel("背景：\(title)").accessibilityAddTraits(on ? .isSelected : [])
     }
 }

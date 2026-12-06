@@ -7,7 +7,8 @@ struct NovelWriterApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var app = AppModel()
     var body: some Scene {
-        Window("小说写作", id: "main") { RootView(app: app).frame(minWidth: 900, minHeight: 560) }
+        Window("power", id: "main") { RootView(app: app).frame(minWidth: 900, minHeight: 560) }
+            .windowToolbarStyle(.unified(showsTitle: true))
             .defaultSize(width: 1360, height: 860)
             .commands { AppCommands(app: app) }
         Settings { SettingsView(app: app) }

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 /// 正文编辑器：原生 NSTextView（TextKit 1），打字零阻塞、IME 安全、支持聚光灯/打字机/中文成对引号
@@ -86,8 +87,14 @@ struct EditorView: NSViewRepresentable {
             guard let tv = textView else { return }
             tv.typewriterMode = typewriter; tv.spotlightMode = spotlight; tv.autoPairMode = autoPair; tv.columnWidth = format.columnWidth
             guard format != currentFormat else { tv.updateSpotlight(themeText: format.theme.text); return }
+            let themeChanged = currentFormat != nil && currentFormat?.theme != format.theme
             currentFormat = format
             let attrs = format.attributes
+            if themeChanged, let scroll = tv.enclosingScrollView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                scroll.wantsLayer = true
+                let fade = CATransition(); fade.type = .fade; fade.duration = 0.20; fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                scroll.layer?.add(fade, forKey: "themeFade")
+            }
             tv.backgroundColor = format.theme.background; tv.enclosingScrollView?.backgroundColor = format.theme.background
             tv.insertionPointColor = format.theme.text
             tv.selectedTextAttributes = [.backgroundColor: format.theme.isDark ? NSColor(srgbRed: 0.25, green: 0.32, blue: 0.45, alpha: 1) : NSColor(srgbRed: 0.80, green: 0.86, blue: 0.95, alpha: 1)]
@@ -199,6 +206,7 @@ final class NovelTextView: NSTextView {
     var typewriterMode = false { didSet { if oldValue != typewriterMode { updateInsets(); if typewriterMode { centerCaret() } } } }
     var spotlightMode = false, autoPairMode = false
     var columnWidth: CGFloat = 760 { didSet { if oldValue != columnWidth { updateInsets() } } }
+    private var lastCenterAt: CFTimeInterval = 0
 
     func updateSpotlight(themeText: NSColor) {
         guard let lm = layoutManager, let storage = textStorage else { return }
@@ -281,7 +289,21 @@ final class NovelTextView: NSTextView {
         }
         let visH = scroll.contentSize.height, targetY = min(max(0, rect.midY + textContainerOrigin.y - visH / 2), max(0, frame.height - visH))
         let clip = scroll.contentView
-        if abs(clip.bounds.origin.y - targetY) > 1 { clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY)); scroll.reflectScrolledClipView(clip) }
+        let delta = abs(clip.bounds.origin.y - targetY)
+        guard delta > 1 else { return }
+        let now = CACurrentMediaTime(), smooth = delta > 6 && (now - lastCenterAt) >= 0.045 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        lastCenterAt = now
+        if smooth {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.14
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: targetY))
+            }, completionHandler: { [weak scroll, weak clip] in
+                if let scroll, let clip { scroll.reflectScrolledClipView(clip) }
+            })
+        } else {
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY)); scroll.reflectScrolledClipView(clip)
+        }
     }
 
     func topVisibleChar() -> Int {
