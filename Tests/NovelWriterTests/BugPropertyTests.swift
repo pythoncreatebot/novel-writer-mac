@@ -576,14 +576,14 @@ final class BugPropertyTests: XCTestCase {
             if parts != whole && parts + WordCounter.count(title) != whole {
                 return "拆分后字数 \(parts)（+章名 \(WordCounter.count(title))）≠ 原来 \(whole)：在 \(loc) 处拆「\(text)」"
             }
+            let squash: (String) -> String = { $0.filter { !$0.isWhitespace } }
+            // 拆分只在切口处去掉空行；章名若取自正文第一行，原文 = 前半 + 章名 + 后半
+            if squash(head + tail) != squash(text) && squash(head + title + tail) != squash(text) {
+                return "拆分后内容对不上：「\(text)」在 \(loc) 处 →「\(head)」|「\(title)」|「\(tail)」"
+            }
             store.mergeWithNext(id)
             let merged = store.readChapter(id)
-            let squash: (String) -> String = { $0.filter { !$0.isWhitespace } }
-            let inserted = squash(ns.substring(to: loc) + title + ns.substring(from: loc))
-            if squash(merged) != squash(text) && squash(merged) != inserted {
-                return "拆了再合并与原文不同：「\(text)」在 \(loc) 处 →「\(merged)」"
-            }
-            return nil
+            return diff(squash(merged), squash(head + title + tail), "合并（前半 + 后一章章名 + 后半）")
         }
     }
 }

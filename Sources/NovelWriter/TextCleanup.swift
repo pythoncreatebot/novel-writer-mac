@@ -53,7 +53,14 @@ enum TextCleanup {
                 }
                 l = replace(halfPeriod, in: ns as String, with: "。")
             }
-            if o.cjkSpaces { l = replace(spaceBetweenCJK, in: l, with: "") }
+            if o.cjkSpaces {
+                l = replace(spaceBetweenCJK, in: l, with: "")
+                // 去掉空格后“…… ……”会挨在一起，再合一次，否则整理两次结果不同
+                if o.ellipsisDash {
+                    l = replace(ellipsis, in: l, with: "……")
+                    l = replace(dash, in: l, with: "——")
+                }
+            }
             return l
         }
         if o.removeBlankLines { lines = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
