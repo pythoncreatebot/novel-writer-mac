@@ -33,13 +33,11 @@ final class ExportImportPerfTests: XCTestCase {
         if let dir = ProcessInfo.processInfo.environment["PERF_REPORT"].map({ URL(fileURLWithPath: $0).deletingLastPathComponent() }) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
-            p.arguments = [String(ProcessInfo.processInfo.processIdentifier), "6", "1", "-mayDie",
+            p.arguments = [String(ProcessInfo.processInfo.processIdentifier), "4", "1", "-mayDie",
                            "-file", dir.appendingPathComponent("profile-pdf.txt").path]
             try? p.run()
-            Thread.sleep(forTimeInterval: 1.5)
-            let again = try Perf.ms { try Exporter.export(book, format: .pdf, to: out.appendingPathComponent("again.pdf")) }
-            Perf.report("导出·pdf 第二次（抓调用栈时）", ms: again)
-            p.waitUntilExit()
+            // sample 要先花一两秒挂上来：一直导到它结束
+            while p.isRunning { try Exporter.export(book, format: .pdf, to: out.appendingPathComponent("again.pdf")) }
         }
 
         var txtBook: ImportedBook?
