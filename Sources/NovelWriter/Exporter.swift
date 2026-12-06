@@ -378,6 +378,8 @@ enum Exporter {
         }
         // 每卷、每章另起一页（章节紧跟卷名时不再分页）
         var breakChars: [Int] = []
+        // 每个书签标题（卷名、章名）在全文里的位置，排版后换算成页码
+        var titleChars: [Int] = []
         // 扉页：书名和作者放在页面上部三分之一处
         let cover = NSMutableParagraphStyle()
         cover.alignment = .center
@@ -394,12 +396,14 @@ enum Exporter {
             var justBroke = false
             if book.includeVolumeTitles {
                 breakChars.append(out.length)
+                titleChars.append(out.length)
                 justBroke = true
                 add(part.title, font: NSFontManager.shared.convert(titleFont, toSize: 20), style: center)
             }
             for ch in part.chapters {
                 if !justBroke { breakChars.append(out.length) }
                 justBroke = false
+                titleChars.append(out.length)
                 add(ch.title, font: titleFont, style: center)
                 for p in ch.paragraphs { add(p, font: bodyFont, style: body) }
             }
@@ -434,6 +438,7 @@ enum Exporter {
         tv.isVerticallyResizable = true
         tv.backgroundColor = .white
         tv.textStorage?.setAttributedString(out)
+        var titleYs: [CGFloat] = []
         if let lm = tv.layoutManager, let tc = tv.textContainer {
             lm.ensureLayout(for: tc)
             tv.setFrameSize(NSSize(width: width, height: lm.usedRect(for: tc).height + 20))
@@ -442,17 +447,31 @@ enum Exporter {
                 let g = lm.glyphIndexForCharacter(at: c)
                 return lm.lineFragmentRect(forGlyphAt: g, effectiveRange: nil).minY
             }
+            titleYs = titleChars.map { c in
+                guard c < out.length else { return .greatestFiniteMagnitude }
+                return lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: c), effectiveRange: nil).minY
+            }
         }
+        // 自己分页（和系统分页同一套规则），打印照这个分，书签页码也就直接知道了
+        tv.paginate(pageHeight: pageH - marginY * 2)
         let op = NSPrintOperation(view: tv, printInfo: info)
         op.showsPrintPanel = false
         op.showsProgressPanel = false
         if !op.run() { throw CocoaError(.fileWriteUnknown) }
-        addPDFOutline(book, at: url)
+        // 标题所在页直接按分页算出来，不用再逐页提取文字去找（800 页要两三秒）
+        let tops = tv.pageRects.map(\.minY)
+        let pages = titleYs.map { y in max(0, (tops.lastIndex { $0 <= y + 0.5 } ?? 0)) }
+        addPDFOutline(book, at: url, titlePages: tops.isEmpty ? nil : (pages, tops.count))
     }
 
     /// 给 PDF 加书签目录（预览的侧栏里能按卷、章跳转）和书名、作者信息。
     /// 卷、章都从新页开始，按顺序找开头几行是该标题的页。
-    static func addPDFOutline(_ book: ExportBook, at url: URL) {
+    /// titlePages：排版时算好的各标题页码（卷名、章名按出现顺序）和总页数；
+    /// 总页数和实际 PDF 对不上时退回到按页面文字查找。
+    /// 测试用：上一次加书签是否用了排版算出的页码
+    static var lastOutlineUsedLayoutPages = false
+
+    static func addPDFOutline(_ book: ExportBook, at url: URL, titlePages: (pages: [Int], count: Int)? = nil) {
         guard let doc = PDFDocument(url: url) else { return }
         var attrs = doc.documentAttributes ?? [:]
         attrs[PDFDocumentAttribute.titleAttribute] = book.title
@@ -460,17 +479,25 @@ enum Exporter {
         attrs[PDFDocumentAttribute.creatorAttribute] = "小说写作"
         doc.documentAttributes = attrs
 
-        let heads: [[String]] = (0..<doc.pageCount).map { i in
-            let lines = (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines)
-                .map(outlineNorm).filter { !$0.isEmpty }
-            return Array(lines.prefix(3)) // 页脚可能被提取在最前面
-        }
         var entries: [(title: String, isVolume: Bool)] = []
         for part in book.parts {
             if book.includeVolumeTitles { entries.append((part.title, true)) }
             for ch in part.chapters { entries.append((ch.title, false)) }
         }
-        var pages = outlinePages(heads: heads, entries: entries)[...]
+        let known = titlePages.flatMap { $0.count == doc.pageCount ? $0.pages : nil }
+        lastOutlineUsedLayoutPages = known != nil
+        var pages: ArraySlice<Int?>
+        if let known {
+            pages = ArraySlice(entries.indices.map { i -> Int? in known.indices.contains(i) ? known[i] : nil })
+        } else {
+            // 逐页提取文字很慢（800 页要好几秒），只在算好的页码不可用时才做
+            let heads: [[String]] = (0..<doc.pageCount).map { i in
+                let lines = (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines)
+                    .map(outlineNorm).filter { !$0.isEmpty }
+                return Array(lines.prefix(3)) // 页脚可能被提取在最前面
+            }
+            pages = outlinePages(heads: heads, entries: entries)[...]
+        }
         func item(_ title: String, _ page: PDFPage) -> PDFOutline {
             let o = PDFOutline()
             o.label = title
@@ -530,6 +557,33 @@ final class PDFPageTextView: NSTextView {
     var footer = ""
     /// 需要另起一页的位置（卷名、章名所在行的顶部）
     var breakYs: [CGFloat] = []
+    /// 每页在视图里的范围（paginate 算好后打印照此分页）
+    private(set) var pageRects: [NSRect] = []
+
+    /// 按页高分页：和系统一样先让文字行不被拦腰截断（最多往上缩 20%），再在卷、章开头另起一页
+    func paginate(pageHeight: CGFloat) {
+        pageRects = []
+        let total = bounds.height
+        var top: CGFloat = 0
+        while top < total - 0.5 {
+            let proposed = min(top + pageHeight, total)
+            var bottom = proposed
+            adjustPageHeightNew(&bottom, top: top, bottom: proposed, limit: proposed - pageHeight * 0.2)
+            if bottom <= top + 1 || bottom > proposed { bottom = proposed }
+            pageRects.append(NSRect(x: 0, y: top, width: bounds.width, height: bottom - top))
+            top = bottom
+        }
+    }
+
+    override func knowsPageRange(_ range: NSRangePointer) -> Bool {
+        guard !pageRects.isEmpty else { return super.knowsPageRange(range) }
+        range.pointee = NSRange(location: 1, length: pageRects.count)
+        return true
+    }
+
+    override func rectForPage(_ page: Int) -> NSRect {
+        pageRects.indices.contains(page - 1) ? pageRects[page - 1] : super.rectForPage(page)
+    }
 
     override func adjustPageHeightNew(_ newBottom: UnsafeMutablePointer<CGFloat>, top oldTop: CGFloat,
                                       bottom oldBottom: CGFloat, limit bottomLimit: CGFloat) {
