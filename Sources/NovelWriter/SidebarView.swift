@@ -561,11 +561,11 @@ private final class RowCell: NSTableCellView {
     override func layout() {
         super.layout()
         let b = bounds
-        let dw = detail.isHidden || detail.stringValue.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width)
+        let dw = detail.isHidden || detail.stringValue.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width) + 3  // 留点余量，等宽数字最后一位不被裁掉
         let th = ceil(title.intrinsicContentSize.height)
         let dh = ceil(detail.intrinsicContentSize.height)
         let gap: CGFloat = dw > 0 ? 4 : 0
-        let right: CGFloat = 4
+        let right: CGFloat = 6
         detail.frame = NSRect(x: b.width - right - dw, y: floor((b.height - dh) / 2), width: dw, height: dh)
         title.frame = NSRect(x: 0, y: floor((b.height - th) / 2), width: max(0, b.width - right - dw - gap), height: th)
     }
