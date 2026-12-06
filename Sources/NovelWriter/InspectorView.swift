@@ -19,7 +19,7 @@ struct InspectorView: View {
             .padding(10)
             Divider()
             switch tab {
-            case 0: CodexPanel(store: store, notes: notes)
+            case 0: CodexPanel(store: store, notes: notes, people: store.people)
             case 1: OutlinePanel(store: store, notes: notes)
             default: StatsPanel(stats: store.stats)
             }
@@ -35,7 +35,10 @@ private struct CodexPanel: View {
     /// 不订阅 store，切章不重画设定库；“本章”模式靠下面的 onReceive 跟着切章刷新
     let store: BookStore
     @ObservedObject var notes: NotesStore
+    @ObservedObject var people: PeopleScanner
     @State private var kind: CodexKind = .character
+    @AppStorage("codexPeopleCollapsed") private var peopleCollapsed = false
+    @State private var showAllPeople = false
     @State private var query = ""
     @State private var selected: UUID?
     /// “本章”：只看当前章节里出现过名字的条目
@@ -74,7 +77,7 @@ private struct CodexPanel: View {
                 .help("本章正文里出现过的人物、地点、伏笔")
                 ForEach(CodexKind.allCases) { k in
                     Button { kind = k; inChapter = false; selected = nil } label: {
-                        Label(k.label, systemImage: k.symbol)
+                        Label(k == .character && pendingCount > 0 ? "\(k.label) ·\(pendingCount)" : k.label, systemImage: k.symbol)
                             .labelStyle(.titleOnly)
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(!inChapter && kind == k ? Color.accentColor.opacity(0.18) : .clear, in: Capsule())
@@ -95,46 +98,185 @@ private struct CodexPanel: View {
 
             if let id = selected, notes.data.codex.contains(where: { $0.id == id }) {
                 CodexEditor(store: store, notes: notes, entry: entryBinding(id)) { selected = nil }
-            } else if filtered.isEmpty {
+            } else if filtered.isEmpty && !showPeopleSection {
                 Spacer()
                 Text(inChapter ? "本章还没有出现设定库里的名字" :
-                        (query.isEmpty ? "还没有\(kind.label)，点右上角 + 新增" : "没有匹配的条目"))
+                        (query.isEmpty ? (kind == .character && people.scanning ? "正在识别正文里的人物…" : "还没有\(kind.label)，点右上角 + 新增")
+                         : "没有匹配的条目"))
                     .foregroundStyle(.secondary).font(.callout)
                 Spacer()
             } else {
-                List(filtered) { e in
-                    Button { selected = e.id } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(e.name.isEmpty ? "（未命名）" : e.name).font(.body.weight(.medium))
-                                if e.kind == .foreshadow {
-                                    Text(e.resolved ? "已回收" : "未回收")
-                                        .font(.caption2)
-                                        .padding(.horizontal, 5).padding(.vertical, 1)
-                                        .background((e.resolved ? Color.green : Color.orange).opacity(0.2), in: Capsule())
-                                }
-                            }
-                            if let a = e.aliases?.trimmingCharacters(in: .whitespaces), !a.isEmpty {
-                                Text("又名 " + a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            if !e.detail.isEmpty {
-                                Text(e.detail).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                            }
+                List {
+                    if showPeopleSection {
+                        peopleSection(pendingPeople.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) })
+                        if !filtered.isEmpty {
+                            Section("已建人物（\(filtered.count)）") { ForEach(filtered) { e in entryRow(e) } }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                    } else {
+                        ForEach(filtered) { e in entryRow(e) }
                     }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, 2)
-                    .contextMenu { rowMenu(e) }
                 }
                 .listStyle(.plain)
             }
         }
-        .onAppear { refreshChapterText(); reveal() }
+        .onAppear { refreshChapterText(); reveal(); people.activate() }
         .onReceive(notes.$revealEntryID.dropFirst()) { _ in DispatchQueue.main.async { reveal() } }
+        .onReceive(people.$revealToken.dropFirst()) { _ in
+            inChapter = false; kind = .character; selected = nil; query = ""; peopleCollapsed = false
+        }
         .onReceive(store.$selectedChapterID.dropFirst()) { id in if inChapter { refreshChapterText(.some(id)) } }
         .onReceive(store.$reloadToken.dropFirst()) { _ in if inChapter { DispatchQueue.main.async { refreshChapterText() } } }
+    }
+
+    // MARK: 正文里识别出的人物
+
+    private var pendingPeople: [PersonCandidate] {
+        PeopleScanner.pending(people.candidates, codex: notes.data.codex, ignored: notes.data.ignoredNames ?? [])
+    }
+
+    private var pendingCount: Int { people.ready ? pendingPeople.count : 0 }
+
+    private var showPeopleSection: Bool {
+        guard !inChapter, kind == .character, people.ready else { return false }
+        return !pendingPeople.isEmpty || !(notes.data.ignoredNames ?? []).isEmpty
+    }
+
+    @ViewBuilder
+    private func peopleSection(_ list: [PersonCandidate]) -> some View {
+        let limit = 6
+        Section {
+            if !peopleCollapsed {
+                if list.isEmpty {
+                    Text(query.isEmpty ? "没有新的人物了" : "没有匹配的人物")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(showAllPeople ? list : Array(list.prefix(limit))) { c in candidateRow(c) }
+                if list.count > limit {
+                    Button(showAllPeople ? "收起" : "再显示 \(list.count - limit) 个") { showAllPeople.toggle() }
+                        .buttonStyle(.borderless).font(.caption)
+                }
+            }
+        } header: {
+            HStack(spacing: 6) {
+                Button { peopleCollapsed.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: peopleCollapsed ? "chevron.right" : "chevron.down").font(.caption2)
+                        Text("正文里识别出的人物（\(list.count)）")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("按姓氏、称呼和“某某说/道”自动找出的名字，按出现次数排序。点“加入”收进设定库，点 × 忽略")
+                if people.scanning { ProgressView().controlSize(.mini) }
+                Spacer()
+                let ignored = notes.data.ignoredNames ?? []
+                if !ignored.isEmpty {
+                    Menu("已忽略 \(ignored.count)") {
+                        ForEach(ignored, id: \.self) { name in
+                            Button("恢复“\(name)”") { unignore(name) }
+                        }
+                        Divider()
+                        Button("全部恢复") { notes.data.ignoredNames = nil; notes.scheduleSave() }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .font(.caption)
+                }
+            }
+        }
+    }
+
+    private func candidateRow(_ c: PersonCandidate) -> some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.name).font(.body.weight(.medium))
+                Text("\(c.count) 次 · \(c.chapterCount) 章 · 首次 \(c.firstChapterTitle)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button("加入") { addPerson(c, as: .character) }
+                .buttonStyle(.borderless)
+                .help("加入设定库的人物")
+            Button { ignore(c.name) } label: { Image(systemName: "xmark").font(.caption) }
+                .buttonStyle(.borderless)
+                .help("不是人物，以后不再提示")
+                .accessibilityLabel("忽略\(c.name)")
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture { jump(c) }
+        .help("首次出场：\(c.context)\n点一下跳过去")
+        .contextMenu {
+            Button("加入为人物") { addPerson(c, as: .character) }
+            Button("加入为地点") { addPerson(c, as: .place) }
+            Button("加入为其他") { addPerson(c, as: .other) }
+            let chars = notes.data.codex.filter { $0.kind == .character && !$0.name.isEmpty }
+            if !chars.isEmpty {
+                Menu("作为别名加到") {
+                    ForEach(chars) { e in Button(e.name) { addAlias(c.name, to: e.id) } }
+                }
+            }
+            Divider()
+            Button("跳到首次出场") { jump(c) }
+            Button("忽略") { ignore(c.name) }
+        }
+    }
+
+    private func addPerson(_ c: PersonCandidate, as k: CodexKind) {
+        notes.data.codex.append(CodexEntry(kind: k, name: c.name))
+        notes.scheduleSave()
+    }
+
+    private func addAlias(_ name: String, to id: UUID) {
+        update(id) { x in
+            let cur = (x.aliases ?? "").trimmingCharacters(in: .whitespaces)
+            x.aliases = cur.isEmpty ? name : cur + "、" + name
+        }
+    }
+
+    private func ignore(_ name: String) {
+        var list = notes.data.ignoredNames ?? []
+        if !list.contains(name) { list.append(name) }
+        notes.data.ignoredNames = list
+        notes.scheduleSave()
+    }
+
+    private func unignore(_ name: String) {
+        let list = (notes.data.ignoredNames ?? []).filter { $0 != name }
+        notes.data.ignoredNames = list.isEmpty ? nil : list
+        notes.scheduleSave()
+    }
+
+    private func jump(_ c: PersonCandidate) {
+        store.jump(to: BookStore.SearchHit(chapterID: c.firstChapterID, chapterTitle: c.firstChapterTitle,
+                                           range: c.firstRange, context: c.context))
+    }
+
+    private func entryRow(_ e: CodexEntry) -> some View {
+        Button { selected = e.id } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(e.name.isEmpty ? "（未命名）" : e.name).font(.body.weight(.medium))
+                    if e.kind == .foreshadow {
+                        Text(e.resolved ? "已回收" : "未回收")
+                            .font(.caption2)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background((e.resolved ? Color.green : Color.orange).opacity(0.2), in: Capsule())
+                    }
+                }
+                if let a = e.aliases?.trimmingCharacters(in: .whitespaces), !a.isEmpty {
+                    Text("又名 " + a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if !e.detail.isEmpty {
+                    Text(e.detail).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 2)
+        .contextMenu { rowMenu(e) }
     }
 
     private func entryBinding(_ id: UUID) -> Binding<CodexEntry> {

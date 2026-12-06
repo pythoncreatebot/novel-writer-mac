@@ -64,6 +64,8 @@ struct BookNotes: Codable {
     var outline: String = ""
     var synopses: [UUID: String] = [:]
     var codex: [CodexEntry] = []
+    /// 自动识别人物时点了“忽略”的名字；可选，旧数据没有这个字段也能读
+    var ignoredNames: [String]? = nil
 }
 
 // MARK: - 统计（stats.json）
