@@ -445,12 +445,14 @@ enum Exporter {
                 return lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: c), effectiveRange: nil).minY
             }
         }
+        // 自己分页（和系统分页同一套规则），打印照这个分，书签页码也就直接知道了
+        tv.paginate(pageHeight: pageH - marginY * 2)
         let op = NSPrintOperation(view: tv, printInfo: info)
         op.showsPrintPanel = false
         op.showsProgressPanel = false
         if !op.run() { throw CocoaError(.fileWriteUnknown) }
-        // 分页时记下了每页顶端的位置，标题所在页直接算出来，不用再逐页提取文字去找
-        let tops = tv.pageTops.sorted()
+        // 标题所在页直接按分页算出来，不用再逐页提取文字去找（800 页要两三秒）
+        let tops = tv.pageRects.map(\.minY)
         let pages = titleYs.map { y in max(0, (tops.lastIndex { $0 <= y + 0.5 } ?? 0)) }
         addPDFOutline(book, at: url, titlePages: tops.isEmpty ? nil : (pages, tops.count))
     }
@@ -459,6 +461,9 @@ enum Exporter {
     /// 卷、章都从新页开始，按顺序找开头几行是该标题的页。
     /// titlePages：排版时算好的各标题页码（卷名、章名按出现顺序）和总页数；
     /// 总页数和实际 PDF 对不上时退回到按页面文字查找。
+    /// 测试用：上一次加书签是否用了排版算出的页码
+    static var lastOutlineUsedLayoutPages = false
+
     static func addPDFOutline(_ book: ExportBook, at url: URL, titlePages: (pages: [Int], count: Int)? = nil) {
         guard let doc = PDFDocument(url: url) else { return }
         var attrs = doc.documentAttributes ?? [:]
@@ -472,6 +477,7 @@ enum Exporter {
             s.precomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).joined()
         }
         let known = titlePages.flatMap { $0.count == doc.pageCount ? $0.pages : nil }
+        lastOutlineUsedLayoutPages = known != nil
         var nextTitle = 0
         // 逐页提取文字很慢（800 页要好几秒），只在算好的页码不可用时才做
         var headsCache: [[String]]?
@@ -535,13 +541,37 @@ final class PDFPageTextView: NSTextView {
     var footer = ""
     /// 需要另起一页的位置（卷名、章名所在行的顶部）
     var breakYs: [CGFloat] = []
-    /// 分页时每页的顶端（视图坐标），用来算书签页码
-    private(set) var pageTops = Set<CGFloat>()
+    /// 每页在视图里的范围（paginate 算好后打印照此分页）
+    private(set) var pageRects: [NSRect] = []
+
+    /// 按页高分页：和系统一样先让文字行不被拦腰截断（最多往上缩 20%），再在卷、章开头另起一页
+    func paginate(pageHeight: CGFloat) {
+        pageRects = []
+        let total = bounds.height
+        var top: CGFloat = 0
+        while top < total - 0.5 {
+            let proposed = min(top + pageHeight, total)
+            var bottom = proposed
+            adjustPageHeightNew(&bottom, top: top, bottom: proposed, limit: proposed - pageHeight * 0.2)
+            if bottom <= top + 1 || bottom > proposed { bottom = proposed }
+            pageRects.append(NSRect(x: 0, y: top, width: bounds.width, height: bottom - top))
+            top = bottom
+        }
+    }
+
+    override func knowsPageRange(_ range: NSRangePointer) -> Bool {
+        guard !pageRects.isEmpty else { return super.knowsPageRange(range) }
+        range.pointee = NSRange(location: 1, length: pageRects.count)
+        return true
+    }
+
+    override func rectForPage(_ page: Int) -> NSRect {
+        pageRects.indices.contains(page - 1) ? pageRects[page - 1] : super.rectForPage(page)
+    }
 
     override func adjustPageHeightNew(_ newBottom: UnsafeMutablePointer<CGFloat>, top oldTop: CGFloat,
                                       bottom oldBottom: CGFloat, limit bottomLimit: CGFloat) {
         super.adjustPageHeightNew(newBottom, top: oldTop, bottom: oldBottom, limit: bottomLimit)
-        pageTops.insert(oldTop)
         if let y = breakYs.first(where: { $0 > oldTop + 1 && $0 < newBottom.pointee }) {
             newBottom.pointee = y
         }

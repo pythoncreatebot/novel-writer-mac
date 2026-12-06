@@ -99,6 +99,7 @@ final class PDFOutlineTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: dir) }
             let fast = dir.appendingPathComponent("fast.pdf")
             try Exporter.export(book, format: .pdf, to: fast)
+            XCTAssertTrue(Exporter.lastOutlineUsedLayoutPages, "应直接用排版算出的页码")
             let slow = dir.appendingPathComponent("slow.pdf")
             try FileManager.default.copyItem(at: fast, to: slow)
             Exporter.addPDFOutline(book, at: slow)   // 旧办法：按页面文字找
