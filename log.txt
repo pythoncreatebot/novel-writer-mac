@@ -1,0 +1,265 @@
+[0/1] Planning build
+Test Suite 'All tests' started at 2026-12-06 17:04:45.523.
+Test Suite 'NovelWriterPackageTests.xctest' started at 2026-12-06 17:04:45.526.
+Test Suite 'BookStoreModelTests' started at 2026-12-06 17:04:45.526.
+Test Case '-[NovelWriterTests.BookStoreModelTests testRandomOperationSequencesKeepBookConsistent]' started.
+Test Case '-[NovelWriterTests.BookStoreModelTests testRandomOperationSequencesKeepBookConsistent]' passed (1.588 seconds).
+Test Suite 'BookStoreModelTests' passed at 2026-12-06 17:04:47.114.
+	 Executed 1 test, with 0 failures (0 unexpected) in 1.588 (1.588) seconds
+Test Suite 'BugPropertyTests' started at 2026-12-06 17:04:47.114.
+Test Case '-[NovelWriterTests.BugPropertyTests testBackupSkipsHistoryAndRestoresIdentically]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testBackupSkipsHistoryAndRestoresIdentically]' passed (0.298 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testBracketedChapterTitles]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testBracketedChapterTitles]' passed (0.019 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testChapterFilesOneFilePerChapterInOrder]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testChapterFilesOneFilePerChapterInOrder]' passed (0.176 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testChapterNumberFormatRoundTripExhaustive]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testChapterNumberFormatRoundTripExhaustive]' passed (1.078 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testChapterPositionsSurviveReopen]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testChapterPositionsSurviveReopen]' passed (0.312 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testCleanupIsIdempotentAndNeverTouchesHan]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testCleanupIsIdempotentAndNeverTouchesHan]' passed (0.030 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testCodexNamesAndMentionCounts]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testCodexNamesAndMentionCounts]' passed (0.026 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testDragChapterLandsBeforeDropTarget]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testDragChapterLandsBeforeDropTarget]' passed (0.087 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testImportIntoEmptyBookReplacesPlaceholder]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testImportIntoEmptyBookReplacesPlaceholder]' passed (0.175 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testKangxiRadicalsNormalizeToHanExhaustive]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testKangxiRadicalsNormalizeToHanExhaustive]' passed (0.003 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testNewChapterContinuesNearestNumbering]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testNewChapterContinuesNearestNumbering]' passed (0.174 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testNotesAndManifestJSONRoundTrip]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testNotesAndManifestJSONRoundTrip]' passed (0.029 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testNumericChapterTitles]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testNumericChapterTitles]' passed (0.076 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testOldAndNewerJSONStillDecode]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testOldAndNewerJSONStillDecode]' passed (0.045 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testPDFOutlinePointsEveryEntryToItsOwnPage]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testPDFOutlinePointsEveryEntryToItsOwnPage]' passed (0.039 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testPDFOutlineTitlesMatchDespiteKangxiAndSpaces]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testPDFOutlineTitlesMatchDespiteKangxiAndSpaces]' passed (0.015 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testReadAfterBackgroundWriteSeesLatest]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testReadAfterBackgroundWriteSeesLatest]' passed (0.027 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testRenumberIsIdempotentAndCheckFindsNoGaps]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testRenumberIsIdempotentAndCheckFindsNoGaps]' passed (0.167 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testReplaceAllMatchesReferenceAndReloadsOnlyWhenNeeded]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testReplaceAllMatchesReferenceAndReloadsOnlyWhenNeeded]' passed (0.376 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testSnapshotsKeepEveryDistinctVersion]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testSnapshotsKeepEveryDistinctVersion]' passed (2.241 seconds).
+Test Case '-[NovelWriterTests.BugPropertyTests testSplitAnywhereThenMergeKeepsText]' started.
+Test Case '-[NovelWriterTests.BugPropertyTests testSplitAnywhereThenMergeKeepsText]' passed (0.947 seconds).
+Test Suite 'BugPropertyTests' passed at 2026-12-06 17:04:53.454.
+	 Executed 21 tests, with 0 failures (0 unexpected) in 6.339 (6.341) seconds
+Test Suite 'EditorBehaviorTests' started at 2026-12-06 17:04:53.455.
+Test Case '-[NovelWriterTests.EditorBehaviorTests testChapterPositionIsRestored]' started.
+Test Case '-[NovelWriterTests.EditorBehaviorTests testChapterPositionIsRestored]' passed (1.232 seconds).
+Test Case '-[NovelWriterTests.EditorBehaviorTests testRestorePositionInLongChapterIsFast]' started.
+Test Case '-[NovelWriterTests.EditorBehaviorTests testRestorePositionInLongChapterIsFast]' passed (0.097 seconds).
+Test Suite 'EditorBehaviorTests' passed at 2026-12-06 17:04:54.784.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 1.329 (1.329) seconds
+Test Suite 'ExportImportPerfTests' started at 2026-12-06 17:04:54.784.
+Test Case '-[NovelWriterTests.ExportImportPerfTests testExportAndImportBigBook]' started.
+Sampling process 3619 for 4 seconds with 1 millisecond of run time between samples
+Sampling completed, processing symbols...
+Sample analysis of process 3619 written to file /Users/runner/work/novel-writer-mac/novel-writer-mac/build/tests/profile-pdf.txt
+Sampling process 3619 for 3 seconds with 1 millisecond of run time between samples
+Sampling completed, processing symbols...
+Sample analysis of process 3619 written to file /Users/runner/work/novel-writer-mac/novel-writer-mac/build/tests/profile-import.txt
+Test Case '-[NovelWriterTests.ExportImportPerfTests testExportAndImportBigBook]' passed (32.323 seconds).
+Test Suite 'ExportImportPerfTests' passed at 2026-12-06 17:05:27.107.
+	 Executed 1 test, with 0 failures (0 unexpected) in 32.323 (32.323) seconds
+Test Suite 'ImportSpeedupTests' started at 2026-12-06 17:05:27.107.
+Test Case '-[NovelWriterTests.ImportSpeedupTests testFirstCharPrefilterIsExact]' started.
+Test Case '-[NovelWriterTests.ImportSpeedupTests testFirstCharPrefilterIsExact]' passed (0.000 seconds).
+Test Case '-[NovelWriterTests.ImportSpeedupTests testSplitLinesMatchesEnumerateLines]' started.
+Test Case '-[NovelWriterTests.ImportSpeedupTests testSplitLinesMatchesEnumerateLines]' passed (0.026 seconds).
+Test Suite 'ImportSpeedupTests' passed at 2026-12-06 17:05:27.134.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.027 (0.027) seconds
+Test Suite 'InputMethodTests' started at 2026-12-06 17:05:27.135.
+Test Case '-[NovelWriterTests.InputMethodTests testComposingSurvivesAutosaveAndCount]' started.
+Test Case '-[NovelWriterTests.InputMethodTests testComposingSurvivesAutosaveAndCount]' passed (0.314 seconds).
+Test Case '-[NovelWriterTests.InputMethodTests testLetterByLetterComposingWithRealTimers]' started.
+Test Case '-[NovelWriterTests.InputMethodTests testLetterByLetterComposingWithRealTimers]' passed (5.280 seconds).
+Test Case '-[NovelWriterTests.InputMethodTests testReplaceElsewhereDoesNotReloadCurrent]' started.
+Test Case '-[NovelWriterTests.InputMethodTests testReplaceElsewhereDoesNotReloadCurrent]' passed (0.049 seconds).
+Test Case '-[NovelWriterTests.InputMethodTests testSwitchChapterWhileComposing]' started.
+Test Case '-[NovelWriterTests.InputMethodTests testSwitchChapterWhileComposing]' passed (0.039 seconds).
+Test Case '-[NovelWriterTests.InputMethodTests testUndoSurvivesAutosave]' started.
+Test Case '-[NovelWriterTests.InputMethodTests testUndoSurvivesAutosave]' passed (1.270 seconds).
+Test Suite 'InputMethodTests' passed at 2026-12-06 17:05:34.087.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 6.952 (6.952) seconds
+Test Suite 'InvariantTests' started at 2026-12-06 17:05:34.087.
+Test Case '-[NovelWriterTests.InvariantTests testChapterFilesExportImportRoundTrip]' started.
+Test Case '-[NovelWriterTests.InvariantTests testChapterFilesExportImportRoundTrip]' passed (0.114 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testChineseNumberRoundTrip]' started.
+Test Case '-[NovelWriterTests.InvariantTests testChineseNumberRoundTrip]' passed (2.211 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testDocxExportImportRoundTrip]' started.
+Test Case '-[NovelWriterTests.InvariantTests testDocxExportImportRoundTrip]' passed (0.086 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testEncodingDetectionRoundTrip]' started.
+Test Case '-[NovelWriterTests.InvariantTests testEncodingDetectionRoundTrip]' passed (0.053 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testExportedXMLIsWellFormedForAnyText]' started.
+Test Case '-[NovelWriterTests.InvariantTests testExportedXMLIsWellFormedForAnyText]' passed (2.169 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testFolderImportUsesNaturalOrder]' started.
+Test Case '-[NovelWriterTests.InvariantTests testFolderImportUsesNaturalOrder]' passed (0.595 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testHashParagraphInTxtIsKept]' started.
+Test Case '-[NovelWriterTests.InvariantTests testHashParagraphInTxtIsKept]' passed (0.023 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testPlainTextExportImportRoundTrip]' started.
+Test Case '-[NovelWriterTests.InvariantTests testPlainTextExportImportRoundTrip]' passed (0.048 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testWebTextExportImportRoundTrip]' started.
+Test Case '-[NovelWriterTests.InvariantTests testWebTextExportImportRoundTrip]' passed (0.048 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testWhitespaceTableMatchesFoundationExhaustive]' started.
+Test Case '-[NovelWriterTests.InvariantTests testWhitespaceTableMatchesFoundationExhaustive]' passed (0.013 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testWordCountStringAndNSStringAgreeAndAreAdditive]' started.
+Test Case '-[NovelWriterTests.InvariantTests testWordCountStringAndNSStringAgreeAndAreAdditive]' passed (0.039 seconds).
+Test Case '-[NovelWriterTests.InvariantTests testZipWriterReaderRoundTrip]' started.
+Test Case '-[NovelWriterTests.InvariantTests testZipWriterReaderRoundTrip]' passed (0.042 seconds).
+Test Suite 'InvariantTests' passed at 2026-12-06 17:05:39.528.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 5.440 (5.441) seconds
+Test Suite 'LongChapterTests' started at 2026-12-06 17:05:39.528.
+Test Case '-[NovelWriterTests.LongChapterTests testMemoryOfLongChapter]' started.
+Test Case '-[NovelWriterTests.LongChapterTests testMemoryOfLongChapter]' passed (0.212 seconds).
+Test Case '-[NovelWriterTests.LongChapterTests testReplaceAllInBigBook]' started.
+Test Case '-[NovelWriterTests.LongChapterTests testReplaceAllInBigBook]' passed (0.474 seconds).
+Test Case '-[NovelWriterTests.LongChapterTests testSelectAllCopyAndPasteInLongChapter]' started.
+Test Case '-[NovelWriterTests.LongChapterTests testSelectAllCopyAndPasteInLongChapter]' passed (0.139 seconds).
+Test Case '-[NovelWriterTests.LongChapterTests testStartupWithBigBook]' started.
+Sampling process 3619 for 4 seconds with 1 millisecond of run time between samples
+Sampling completed, processing symbols...
+Sample analysis of process 3619 written to file /Users/runner/work/novel-writer-mac/novel-writer-mac/build/tests/profile-startup.txt
+Test Case '-[NovelWriterTests.LongChapterTests testStartupWithBigBook]' passed (8.887 seconds).
+Test Case '-[NovelWriterTests.LongChapterTests testTypewriterModeInLongChapter]' started.
+Test Case '-[NovelWriterTests.LongChapterTests testTypewriterModeInLongChapter]' passed (0.601 seconds).
+Test Case '-[NovelWriterTests.LongChapterTests testUndoRedoInLongChapter]' started.
+Test Case '-[NovelWriterTests.LongChapterTests testUndoRedoInLongChapter]' passed (0.150 seconds).
+Test Suite 'LongChapterTests' passed at 2026-12-06 17:05:49.992.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 10.463 (10.464) seconds
+Test Suite 'MillionWordInvariantTests' started at 2026-12-06 17:05:49.992.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testActiveSheetMutualExclusionAndFormatPanelGeometry]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testActiveSheetMutualExclusionAndFormatPanelGeometry]' passed (0.297 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testAutoPairBijectionAndIMESafety]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testAutoPairBijectionAndIMESafety]' passed (0.025 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testChapterMetaTrailingSpaceBufferedSummaryAndBatchVolumeDelete]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testChapterMetaTrailingSpaceBufferedSummaryAndBatchVolumeDelete]' passed (0.478 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testChapterScopedGraphSubgraphClosureAndOneHopRecall]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testChapterScopedGraphSubgraphClosureAndOneHopRecall]' passed (0.031 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testCodexQuickLookupLongestMatchAndBoundarySafety]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testCodexQuickLookupLongestMatchAndBoundarySafety]' passed (0.028 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testContinuityAndForgottenForeshadowChecks]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testContinuityAndForgottenForeshadowChecks]' passed (0.108 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testDeflateZipRoundTripAndPathTraversalSafety]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testDeflateZipRoundTripAndPathTraversalSafety]' passed (0.033 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testEntityCascadeRenameUpdatesAllSurfacesAndKeepsSnapshots]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testEntityCascadeRenameUpdatesAllSurfacesAndKeepsSnapshots]' passed (0.158 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testExternalConflictDetectionAndLosslessResolution]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testExternalConflictDetectionAndLosslessResolution]' passed (0.116 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testFastLiteralSearchEqualsRegexReference]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testFastLiteralSearchEqualsRegexReference]' passed (0.181 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testForeshadowGroupingLinearEquivalence]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testForeshadowGroupingLinearEquivalence]' passed (0.011 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testIndexBijectionAndCacheCoherenceUnderRandomMutations]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testIndexBijectionAndCacheCoherenceUnderRandomMutations]' passed (0.874 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testMindMapLayoutIsDeterministicFiniteAndNonOverlapping]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testMindMapLayoutIsDeterministicFiniteAndNonOverlapping]' passed (0.152 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNameTypoDetectorFindsSingleCharEditsAndNeverFlagsCanonical]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNameTypoDetectorFindsSingleCharEditsAndNeverFlagsCanonical]' passed (0.013 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNameTypoMiddleCharExactCountAndFlatCounterClicheEquivalence]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNameTypoMiddleCharExactCountAndFlatCounterClicheEquivalence]' passed (0.109 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNoteTextEditorNeverClipsTopCJKLine]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNoteTextEditorNeverClipsTopCJKLine]' passed (0.064 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNoteTextEditorUndoIsolationAndIMESafety]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testNoteTextEditorUndoIsolationAndIMESafety]' passed (0.116 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testParallelZipPackByteIdenticalAndFingerprintSensitivity]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testParallelZipPackByteIdenticalAndFingerprintSensitivity]' passed (0.282 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testPureUTF8MemmemSearchAndContextWithEmojiAndBoundaries]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testPureUTF8MemmemSearchAndContextWithEmojiAndBoundaries]' passed (0.154 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testRelationGraphIntegrityAndCascadeDelete]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testRelationGraphIntegrityAndCascadeDelete]' passed (0.120 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testReplaceHitOnlyModifiesTargetOccurrence]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testReplaceHitOnlyModifiesTargetOccurrence]' passed (0.153 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testStoryScrapsPersistenceAndBackwardCompatibility]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testStoryScrapsPersistenceAndBackwardCompatibility]' passed (0.027 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testStreakBufferedRangeExportStateAndLinksInvariants]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testStreakBufferedRangeExportStateAndLinksInvariants]' passed (0.018 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testThreeMillionWordPerformance]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testThreeMillionWordPerformance]' passed (0.417 seconds).
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testTieredSnapshotRetentionAndMilestoneImmunity]' started.
+Test Case '-[NovelWriterTests.MillionWordInvariantTests testTieredSnapshotRetentionAndMilestoneImmunity]' passed (0.276 seconds).
+Test Suite 'MillionWordInvariantTests' passed at 2026-12-06 17:05:54.233.
+	 Executed 25 tests, with 0 failures (0 unexpected) in 4.240 (4.241) seconds
+Test Suite 'PDFOutlineTests' started at 2026-12-06 17:05:54.234.
+Test Case '-[NovelWriterTests.PDFOutlineTests testComputedPagesMatchTextSearch]' started.
+Test Case '-[NovelWriterTests.PDFOutlineTests testComputedPagesMatchTextSearch]' passed (0.786 seconds).
+Test Suite 'PDFOutlineTests' passed at 2026-12-06 17:05:55.020.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.786 (0.787) seconds
+Test Suite 'PeopleDetectorTests' started at 2026-12-06 17:05:55.020.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testDialogueNamesWithoutSurname]' started.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testDialogueNamesWithoutSurname]' passed (0.001 seconds).
+Test Case '-[NovelWriterTests.PeopleDetectorTests testFindsNamesInSample]' started.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testFindsNamesInSample]' passed (0.000 seconds).
+Test Case '-[NovelWriterTests.PeopleDetectorTests testIncrementalUpdate]' started.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testIncrementalUpdate]' passed (0.163 seconds).
+Test Case '-[NovelWriterTests.PeopleDetectorTests testOldNotesStillDecode]' started.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testOldNotesStillDecode]' passed (0.001 seconds).
+Test Case '-[NovelWriterTests.PeopleDetectorTests testPendingSkipsKnownAndIgnored]' started.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testPendingSkipsKnownAndIgnored]' passed (0.001 seconds).
+Test Case '-[NovelWriterTests.PeopleDetectorTests testPerformanceHalfMillion]' started.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testPerformanceHalfMillion]' passed (0.253 seconds).
+Test Case '-[NovelWriterTests.PeopleDetectorTests testTestBookNames]' started.
+Test Case '-[NovelWriterTests.PeopleDetectorTests testTestBookNames]' passed (0.002 seconds).
+Test Suite 'PeopleDetectorTests' passed at 2026-12-06 17:05:55.442.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.421 (0.422) seconds
+Test Suite 'PerformanceTests' started at 2026-12-06 17:05:55.442.
+Test Case '-[NovelWriterTests.PerformanceTests test1_OpenBook]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test1_OpenBook]' passed (0.093 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test2_SwitchChapters]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test2_SwitchChapters]' passed (0.219 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test3_Typing]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test3_Typing]' passed (4.283 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test4_TypingWithInputMethod]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test4_TypingWithInputMethod]' passed (2.377 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test5_Scrolling]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test5_Scrolling]' passed (0.067 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test6_Search]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test6_Search]' passed (0.033 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test7_CountAndSave]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test7_CountAndSave]' passed (0.090 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test8_SidebarAndInspectorOnSwitch]' started.
+Test Case '-[NovelWriterTests.PerformanceTests test8_SidebarAndInspectorOnSwitch]' passed (0.829 seconds).
+Test Case '-[NovelWriterTests.PerformanceTests test9_FullWindowSwitch]' started.
+Sampling process 3619 for 3 seconds with 1 millisecond of run time between samples
+Sampling completed, processing symbols...
+Sample analysis of process 3619 written to file /Users/runner/work/novel-writer-mac/novel-writer-mac/build/tests/profile-switch.txt
+Test Case '-[NovelWriterTests.PerformanceTests test9_FullWindowSwitch]' passed (6.590 seconds).
+Test Suite 'PerformanceTests' passed at 2026-12-06 17:06:10.023.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 14.580 (14.581) seconds
+Test Suite 'SidebarTests' started at 2026-12-06 17:06:10.023.
+Test Case '-[NovelWriterTests.SidebarTests testCountsRefreshAfterSave]' started.
+Test Case '-[NovelWriterTests.SidebarTests testCountsRefreshAfterSave]' passed (0.388 seconds).
+Test Case '-[NovelWriterTests.SidebarTests testDragMovesChapter]' started.
+Test Case '-[NovelWriterTests.SidebarTests testDragMovesChapter]' passed (0.316 seconds).
+Test Case '-[NovelWriterTests.SidebarTests testSelectionSyncsBothWays]' started.
+Test Case '-[NovelWriterTests.SidebarTests testSelectionSyncsBothWays]' passed (0.332 seconds).
+Test Case '-[NovelWriterTests.SidebarTests testShowsVolumesAndChaptersInOrder]' started.
+Test Case '-[NovelWriterTests.SidebarTests testShowsVolumesAndChaptersInOrder]' passed (0.128 seconds).
+Test Case '-[NovelWriterTests.SidebarTests testStructureChangesReloadList]' started.
+Test Case '-[NovelWriterTests.SidebarTests testStructureChangesReloadList]' passed (1.245 seconds).
+Test Case '-[NovelWriterTests.SidebarTests testSwitchCost]' started.
+Test Case '-[NovelWriterTests.SidebarTests testSwitchCost]' passed (0.505 seconds).
+Test Suite 'SidebarTests' passed at 2026-12-06 17:06:12.937.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 2.913 (2.914) seconds
+Test Suite 'WordCounterTests' started at 2026-12-06 17:06:12.937.
+Test Case '-[NovelWriterTests.WordCounterTests testMatchesCharacterSet]' started.
+Test Case '-[NovelWriterTests.WordCounterTests testMatchesCharacterSet]' passed (0.051 seconds).
+Test Case '-[NovelWriterTests.WordCounterTests testRangeCount]' started.
+Test Case '-[NovelWriterTests.WordCounterTests testRangeCount]' passed (0.000 seconds).
+Test Suite 'WordCounterTests' passed at 2026-12-06 17:06:12.989.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.052 (0.052) seconds
+Test Suite 'NovelWriterPackageTests.xctest' passed at 2026-12-06 17:06:12.989.
+	 Executed 100 tests, with 0 failures (0 unexpected) in 87.454 (87.463) seconds
+Test Suite 'All tests' passed at 2026-12-06 17:06:12.989.
+	 Executed 100 tests, with 0 failures (0 unexpected) in 87.454 (87.466) seconds
+◇ Test run started.
+↳ Testing Library Version: 124.4
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests passed after 0.001 seconds.
