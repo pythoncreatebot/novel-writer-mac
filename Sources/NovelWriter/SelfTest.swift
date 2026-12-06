@@ -207,27 +207,31 @@ enum SelfTest {
         app.toggleFocus()
         await sleep(2.5)
 
-        // 真实备份流程（自检时 iCloud 根目录指向临时目录）
+        // 真实备份流程（单文件 .zip 备份，自检时 iCloud 根目录指向临时目录）
         if ProcessInfo.processInfo.environment["NOVELWRITER_ICLOUD_ROOT"] != nil {
             store.flushHandler?()
-            Backup.runSync(bookFolder: store.folder, title: store.manifest.title)
-            let day = Backup.backupRoot.appendingPathComponent(store.manifest.title).appendingPathComponent(DayKey.string())
-            let hasBook = fm.fileExists(atPath: day.appendingPathComponent("book.json").path)
-            let hasChapters = ((try? fm.contentsOfDirectory(atPath: day.appendingPathComponent("chapters").path)) ?? []).count >= 2
-            let noHistory = !fm.fileExists(atPath: day.appendingPathComponent("history").path)
-            check("备份到 iCloud 目录（不含历史版本）", hasBook && hasChapters && noHistory, day.path)
+            let zipURL = Backup.runSync(bookFolder: store.folder, title: store.manifest.title, force: true)
+            let zipOK: Bool = {
+                guard let u = zipURL, let d = try? Data(contentsOf: u), let zr = try? ZipReader(d) else { return false }
+                let hasBook = zr.entries["book.json"] != nil
+                let hasChapters = zr.entries.keys.filter { $0.hasPrefix("chapters/") }.count >= 2
+                let noHistory = !zr.entries.keys.contains { $0.hasPrefix("history/") }
+                return hasBook && hasChapters && noHistory
+            }()
+            check("备份到 iCloud 单文件 ZIP（不含历史版本）", zipOK, zipURL?.path ?? "nil")
         }
 
-        // 备份与恢复：备份到临时目录的流程用 copyBookIntoLibrary 验证
-        let fakeBackup = outDir.appendingPathComponent("backup-sim/自检测试书/2026-12-05", isDirectory: true)
-        try? fm.createDirectory(at: fakeBackup.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? fm.copyItem(at: store.folder, to: fakeBackup)
-        if let restored = try? AppModel.copyBookIntoLibrary(fakeBackup) {
+        // 备份与恢复：验证从单文件 ZIP 备份恢复成新书
+        let fakeBackupZip = outDir.appendingPathComponent("backup-sim/自检测试书/2026-12-05.zip")
+        try? fm.createDirectory(at: fakeBackupZip.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let packed = try? Backup.packFolder(store.folder),
+           (try? packed.write(to: fakeBackupZip)) != nil,
+           let restored = try? AppModel.copyBookIntoLibrary(fakeBackupZip) {
             let chapterFiles = (try? fm.contentsOfDirectory(atPath: restored.appendingPathComponent("chapters").path)) ?? []
-            check("从备份恢复成新书", restored.lastPathComponent.contains("恢复") && !chapterFiles.isEmpty, restored.lastPathComponent)
+            check("从 ZIP 备份恢复成新书", restored.lastPathComponent.contains("恢复") && !chapterFiles.isEmpty, restored.lastPathComponent)
             try? fm.removeItem(at: outDir.appendingPathComponent("backup-sim"))
         } else {
-            check("从备份恢复成新书", false)
+            check("从 ZIP 备份恢复成新书", false)
         }
 
         // 11. 大书性能：50 万字
@@ -319,19 +323,12 @@ enum SelfTest {
     // MARK: 辅助
 
     private static var window: NSWindow? {
-        NSApp.windows.first { $0.isVisible && findTextView(in: $0.contentView) != nil }
+        NSApp.windows.first { $0.isVisible && AppModel.findTextView(in: $0.contentView) != nil }
             ?? NSApp.windows.first { $0.isVisible && $0.contentView != nil && !($0 is NSPanel) }
     }
 
     private static var textView: NovelTextView? {
-        for w in NSApp.windows { if let tv = findTextView(in: w.contentView) { return tv } }
-        return nil
-    }
-
-    private static func findTextView(in view: NSView?) -> NovelTextView? {
-        guard let view else { return nil }
-        if let tv = view as? NovelTextView { return tv }
-        for sub in view.subviews { if let tv = findTextView(in: sub) { return tv } }
+        for w in NSApp.windows { if let tv = AppModel.findTextView(in: w.contentView) { return tv } }
         return nil
     }
 

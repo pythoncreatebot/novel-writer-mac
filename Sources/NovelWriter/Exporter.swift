@@ -1,4 +1,5 @@
 import AppKit
+import Compression
 import Foundation
 import PDFKit
 import UniformTypeIdentifiers
@@ -33,6 +34,8 @@ struct ExportBook {
     var parts: [Part]
     var includeVolumeTitles: Bool
     var author: String = ""
+    /// 自定义 EPUB 封面图片数据（可选；为空时自动生成简洁暖纸封面）
+    var coverData: Data? = nil
 
     static func paragraphs(_ text: String) -> [String] {
         text.components(separatedBy: .newlines)
@@ -44,18 +47,35 @@ struct ExportBook {
 enum Exporter {
     @MainActor
     static func makeBook(_ store: BookStore, volumeIDs: Set<UUID>? = nil, chapterIDs: Set<UUID>? = nil,
+                         chapterRange: ClosedRange<Int>? = nil, statusFilter: Set<ChapterStatus>? = nil,
                          includeVolumeTitles: Bool) -> ExportBook {
         store.flushHandler?()
+        var effectiveIDs = chapterIDs
+        if let r = chapterRange {
+            let flat = store.allChapters
+            let lo = max(0, r.lowerBound), hi = min(flat.count - 1, r.upperBound)
+            let rangeSet = lo <= hi ? Set(flat[lo...hi].map(\.id)) : Set<UUID>()
+            effectiveIDs = effectiveIDs.map { $0.intersection(rangeSet) } ?? rangeSet
+        }
+        let texts = store.allChapterTexts()
         let parts = store.manifest.volumes
             .filter { volumeIDs == nil || volumeIDs!.contains($0.id) }
-            .filter { v in chapterIDs == nil || v.chapters.contains { chapterIDs!.contains($0.id) } }
-            .map { v in
-                ExportBook.Part(title: v.title, chapters: v.chapters.filter { chapterIDs == nil || chapterIDs!.contains($0.id) }.map {
-                    ExportBook.Chapter(title: $0.title, paragraphs: ExportBook.paragraphs(store.readChapter($0.id)))
-                })
+            .compactMap { v -> ExportBook.Part? in
+                let chs = v.chapters.filter { ch in
+                    if let ids = effectiveIDs, !ids.contains(ch.id) { return false }
+                    if let sf = statusFilter, !sf.contains(ch.status ?? .draft) { return false }
+                    return true
+                }.map {
+                    ExportBook.Chapter(title: $0.title, paragraphs: ExportBook.paragraphs(texts[$0.id] ?? ""))
+                }
+                return chs.isEmpty ? nil : ExportBook.Part(title: v.title, chapters: chs)
             }
+        let customCover: Data? = store.manifest.coverImage.flatMap { name in
+            let url = store.folder.appendingPathComponent(name)
+            return try? Data(contentsOf: url)
+        }
         return ExportBook(title: store.manifest.title, parts: parts, includeVolumeTitles: includeVolumeTitles,
-                          author: store.manifest.author ?? "")
+                          author: store.manifest.author ?? "", coverData: customCover)
     }
 
     @MainActor
@@ -249,11 +269,14 @@ enum Exporter {
         }
 
         var manifest = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n"
-        // 封面图：书架里显示书名，而不是一片空白
-        let cover = coverPNG(title: book.title, author: book.author)
+        // 封面图：优先使用自定义封面，否则自动生成简洁暖纸封面
+        let cover = book.coverData ?? coverPNG(title: book.title, author: book.author)
+        let coverIsJPEG = cover.map { $0.count >= 2 && $0[0] == 0xFF && $0[1] == 0xD8 } ?? false
+        let coverFile = coverIsJPEG ? "cover.jpg" : "cover.png"
+        let coverMime = coverIsJPEG ? "image/jpeg" : "image/png"
         if let cover {
-            zip.add("OEBPS/cover.png", cover)
-            manifest += "<item id=\"cover-img\" href=\"cover.png\" media-type=\"image/png\" properties=\"cover-image\"/>\n"
+            zip.add("OEBPS/" + coverFile, cover)
+            manifest += "<item id=\"cover-img\" href=\"\(coverFile)\" media-type=\"\(coverMime)\" properties=\"cover-image\"/>\n"
         }
         var spine = ""
         var nav = ""
@@ -267,7 +290,7 @@ enum Exporter {
             return file
         }
         if cover != nil {
-            _ = addPage(book.title, "<div class=\"coverimg\"><img src=\"cover.png\" alt=\"\(xmlEscape(book.title))\"/></div>")
+            _ = addPage(book.title, "<div class=\"coverimg\"><img src=\"\(coverFile)\" alt=\"\(xmlEscape(book.title))\"/></div>")
         }
         _ = addPage(book.title, "<p class=\"cover\">\(xmlEscape(book.title))</p>"
                     + (book.author.isEmpty ? "" : "<p class=\"author\">\(xmlEscape(book.author)) 著</p>"))
@@ -615,7 +638,7 @@ final class PDFPageTextView: NSTextView {
     }
 }
 
-// MARK: - 最小 ZIP 写入器（仅存储，不压缩；DOCX/EPUB 都能正常打开）
+// MARK: - 最小 ZIP 写入器（支持存储与 deflate 压缩；DOCX/EPUB/备份共用）
 
 struct ZipWriter {
     private var data = Data()
@@ -636,30 +659,50 @@ struct ZipWriter {
         return c ^ 0xFFFFFFFF
     }
 
+    /// 原始 deflate（RFC 1951），压缩后不比原文小则返回 nil 改用存储
+    static func deflate(_ raw: Data) -> Data? {
+        guard raw.count >= 64 else { return nil }
+        var dst = Data(count: raw.count)
+        let n = dst.withUnsafeMutableBytes { (dp: UnsafeMutableRawBufferPointer) -> Int in
+            raw.withUnsafeBytes { (sp: UnsafeRawBufferPointer) -> Int in
+                compression_encode_buffer(dp.bindMemory(to: UInt8.self).baseAddress!, raw.count,
+                                          sp.bindMemory(to: UInt8.self).baseAddress!, raw.count,
+                                          nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard n > 0 && n < raw.count else { return nil }
+        dst.count = n
+        return dst
+    }
+
     private static func le16(_ v: UInt16, _ d: inout Data) { d.append(UInt8(v & 0xFF)); d.append(UInt8(v >> 8)) }
     private static func le32(_ v: UInt32, _ d: inout Data) {
         for s in stride(from: 0, to: 32, by: 8) { d.append(UInt8((v >> UInt32(s)) & 0xFF)) }
     }
 
-    mutating func add(_ name: String, _ content: Data) {
+    mutating func add(_ name: String, _ content: Data, compress: Bool = false) {
         let nameData = Data(name.utf8)
         let crc = Self.crc32(content)
-        let size = UInt32(content.count)
+        let compressed = compress ? Self.deflate(content) : nil
+        let payload = compressed ?? content
+        let method: UInt16 = compressed != nil ? 8 : 0
+        let csize = UInt32(payload.count)
+        let usize = UInt32(content.count)
         let offset = UInt32(data.count)
         let time: UInt16 = 0, date: UInt16 = (46 << 9) | (1 << 5) | 1 // 2026-01-01
 
         Self.le32(0x04034b50, &data)
-        Self.le16(20, &data); Self.le16(0x0800, &data); Self.le16(0, &data)
+        Self.le16(20, &data); Self.le16(0x0800, &data); Self.le16(method, &data)
         Self.le16(time, &data); Self.le16(date, &data)
-        Self.le32(crc, &data); Self.le32(size, &data); Self.le32(size, &data)
+        Self.le32(crc, &data); Self.le32(csize, &data); Self.le32(usize, &data)
         Self.le16(UInt16(nameData.count), &data); Self.le16(0, &data)
         data.append(nameData)
-        data.append(content)
+        data.append(payload)
 
         Self.le32(0x02014b50, &central)
-        Self.le16(20, &central); Self.le16(20, &central); Self.le16(0x0800, &central); Self.le16(0, &central)
+        Self.le16(20, &central); Self.le16(20, &central); Self.le16(0x0800, &central); Self.le16(method, &central)
         Self.le16(time, &central); Self.le16(date, &central)
-        Self.le32(crc, &central); Self.le32(size, &central); Self.le32(size, &central)
+        Self.le32(crc, &central); Self.le32(csize, &central); Self.le32(usize, &central)
         Self.le16(UInt16(nameData.count), &central); Self.le16(0, &central); Self.le16(0, &central)
         Self.le16(0, &central); Self.le16(0, &central); Self.le32(0, &central)
         Self.le32(offset, &central)

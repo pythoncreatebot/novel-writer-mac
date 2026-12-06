@@ -17,6 +17,12 @@ enum Pref {
     static let appearance = "appearance"
     /// 资料栏当前页：0 设定库、1 大纲、2 统计
     static let inspectorTab = "inspectorTab"
+    /// 可选本地/外置磁盘备份目录
+    static let localBackupPath = "localBackupPath"
+    /// 段落聚光灯（专注模式下淡化非当前段）
+    static let spotlight = "spotlight"
+    /// 中文引号/括号自动成对补全
+    static let autoPair = "autoPair"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -32,6 +38,8 @@ enum Pref {
             backupEnabled: true,
             typewriter: false,
             showInspector: true,
+            spotlight: false,
+            autoPair: false,
         ])
     }
 }

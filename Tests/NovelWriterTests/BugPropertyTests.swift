@@ -433,7 +433,7 @@ final class BugPropertyTests: XCTestCase {
             let files = ((try? FileManager.default.contentsOfDirectory(atPath: out.path)) ?? []).sorted()
             if files.count != chs.count { return "文件数 \(files.count) ≠ 章数 \(chs.count)" }
             for (file, ch) in zip(files, chs) {
-                let text = try String(contentsOf: out.appendingPathComponent(file), encoding: .utf8)
+                let text = String(decoding: try Data(contentsOf: out.appendingPathComponent(file)), as: UTF8.self)
                 if let d = diff(text, Exporter.webChapter(ch), "文件 \(file)") { return d }
             }
             return nil
@@ -476,7 +476,7 @@ final class BugPropertyTests: XCTestCase {
         }
     }
 
-    // MARK: bb9f655 iCloud 备份不复制历史版本；从备份恢复
+    // MARK: bb9f655 iCloud 备份不复制历史版本；单文件 ZIP 备份与恢复（并兼容旧版文件夹恢复）
 
     func testBackupSkipsHistoryAndRestoresIdentically() throws {
         let cloud = TempBook.folder(), lib = TempBook.folder()
@@ -486,7 +486,7 @@ final class BugPropertyTests: XCTestCase {
             unsetenv("NOVELWRITER_ICLOUD_ROOT"); unsetenv("NOVELWRITER_LIBRARY")
             try? FileManager.default.removeItem(at: cloud); try? FileManager.default.removeItem(at: lib)
         }
-        try Prop.forAll("备份：除历史版本外逐字节复制；从备份恢复出的书与原书逐章相同（bb9f655）", iterations: 12) { r, size in
+        try Prop.forAll("单文件 ZIP 备份：除历史版本外逐字节一致；从 ZIP 备份恢复出的书与原书逐章相同（bb9f655）", iterations: 12) { r, size in
             var chs: [(String, String)] = []
             for i in 0..<r.int(1...size) { chs.append(("第\(i + 1)章", Gen.text(&r, lines: 3, maxLen: 20))) }
             let (store, f) = try TempBook.store([("卷", chs)])
@@ -496,14 +496,15 @@ final class BugPropertyTests: XCTestCase {
             store.notes.data.outline = Gen.line(&r, maxLen: 10)
             store.notes.saveNow()
             let title = Gen.string(&r, from: Gen.han + Array("/:"), len: 1...6)
-            Backup.runSync(bookFolder: f, title: title)
+            Backup.runSync(bookFolder: f, title: title, force: true)
             let safe = title.replacingOccurrences(of: "/", with: "／").replacingOccurrences(of: ":", with: "：")
-            let dest = Backup.backupRoot.appendingPathComponent(safe, isDirectory: true).appendingPathComponent(DayKey.string(), isDirectory: true)
-            let src = Ref.files(in: f) { $0 == "history" || $0.hasPrefix("history/") }
-            let got = Ref.files(in: dest)
-            if got.keys.contains(where: { $0.hasPrefix("history") }) { return "备份里有历史版本" }
-            if let d = diff(Set(got.keys), Set(src.keys), "备份里的文件") { return d }
-            for (k, v) in src where got[k] != v { return "\(k) 内容不同" }
+            let dest = Backup.backupRoot.appendingPathComponent(safe, isDirectory: true).appendingPathComponent(DayKey.string() + ".zip")
+            let zipData = try Data(contentsOf: dest)
+            let reader = try ZipReader(zipData)
+            let src = Ref.files(in: f) { $0 == "history" || $0.hasPrefix("history/") || $0.split(separator: "/").contains { $0.hasPrefix(".") } }
+            if reader.entries.keys.contains(where: { $0.hasPrefix("history") }) { return "备份里有历史版本" }
+            if let d = diff(Set(reader.entries.keys), Set(src.keys), "备份 ZIP 里的文件") { return d }
+            for (k, v) in src where (try? reader.read(k)) != v { return "\(k) 内容不同" }
 
             let restored = try AppModel.copyBookIntoLibrary(dest)
             let s2 = BookStore(folder: restored, defaultTitle: "x")

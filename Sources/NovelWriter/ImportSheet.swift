@@ -31,6 +31,7 @@ extension BookStore {
         // 当前书还是空的（只有一个空章节）：导入的内容直接替换它，不留空的“第一章”
         if allChapters.count == 1, let only = allChapters.first, readChapter(only.id).isEmpty {
             manifest.volumes.removeAll()
+            textCache.remove(only.id)
             try? FileManager.default.removeItem(at: chapterURL(only.id))
             stats.remove(only.id)
             stats.recalcTotal(validIDs: [])
@@ -40,7 +41,7 @@ extension BookStore {
             var vol = Volume(title: v.title)
             for ch in v.chapters {
                 let meta = ChapterMeta(title: ch.title)
-                try? Data(ch.text.utf8).write(to: chapterURL(meta.id), options: .atomic)
+                writeChapterDirect(meta.id, ch.text)
                 stats.setCount(meta.id, WordCounter.count(ch.text), countTowardToday: false)
                 vol.chapters.append(meta)
                 if first == nil { first = meta.id }

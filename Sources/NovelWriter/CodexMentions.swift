@@ -39,6 +39,18 @@ enum CodexMentions {
         names(of: e).contains { text.range(of: $0, options: .caseInsensitive) != nil }
     }
 
+    /// 提取描述里的 [[条目名]] 互链（去重、保序）
+    private static let linkRegex = try! NSRegularExpression(pattern: "\\[\\[([^\\[\\]\\n]{1,30})\\]\\]")
+    static func links(in detail: String) -> [String] {
+        let ns = detail as NSString
+        var seen = Set<String>(), out: [String] = []
+        for m in linkRegex.matches(in: detail, range: NSRange(location: 0, length: ns.length)) {
+            let name = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            if !name.isEmpty, seen.insert(name).inserted { out.append(name) }
+        }
+        return out
+    }
+
     static func find(names: [String], in chapters: [ChapterSource]) -> [CodexMention] {
         guard let re = regex(for: names) else { return [] }
         var out: [CodexMention] = []
