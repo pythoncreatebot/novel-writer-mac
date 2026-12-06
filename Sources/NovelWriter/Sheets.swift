@@ -289,6 +289,111 @@ struct TrashSheet: View {
     }
 }
 
+/// 多行纯文本笔记输入框（梗概/大纲/设定/简介/敏感词共用）：
+/// 用原生 NSTextView 代替 SwiftUI TextEditor，自带充足顶部内边距（textContainerInset.height = 10），
+/// 彻底避免 macOS 上首行汉字（如“黑风城死囚营”）顶部被裁切，同时在中文拼音组字期间不打断输入。
+struct NoteTextEditor: NSViewRepresentable {
+    @Binding var text: String
+    var placeholder: String = ""
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: NoteTextEditor
+        weak var textView: NoteTextView?
+        init(_ parent: NoteTextEditor) { self.parent = parent }
+
+        func textDidChange(_ notification: Notification) {
+            guard let tv = textView else { return }
+            tv.needsDisplay = true
+            // 拼音组字中不回写 Binding，防止打断输入法
+            if tv.hasMarkedText() { return }
+            let val = tv.string
+            if parent.text != val { parent.text = val }
+        }
+    }
+
+    final class NoteTextView: NSTextView {
+        var placeholder = ""
+        override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+        override func draw(_ dirtyRect: NSRect) {
+            super.draw(dirtyRect)
+            if string.isEmpty && !placeholder.isEmpty && !hasMarkedText() {
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
+                    .foregroundColor: NSColor.placeholderTextColor,
+                ]
+                let origin = NSPoint(x: textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 5),
+                                     y: textContainerOrigin.y)
+                (placeholder as NSString).draw(at: origin, withAttributes: attrs)
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let storage = NSTextStorage()
+        let lm = NSLayoutManager()
+        storage.addLayoutManager(lm)
+        let tc = NSTextContainer(size: NSSize(width: 260, height: CGFloat.greatestFiniteMagnitude))
+        tc.widthTracksTextView = true
+        lm.addTextContainer(tc)
+        let tv = NoteTextView(frame: NSRect(x: 0, y: 0, width: 260, height: 120), textContainer: tc)
+        tv.isEditable = true
+        tv.isSelectable = true
+        tv.isRichText = false
+        tv.importsGraphics = false
+        tv.allowsUndo = true
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = false
+        tv.autoresizingMask = [.width]
+        tv.drawsBackground = false
+        tv.textContainerInset = NSSize(width: 6, height: 10)
+        let p = NSMutableParagraphStyle()
+        p.lineSpacing = 4
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+            .foregroundColor: NSColor.textColor,
+            .paragraphStyle: p,
+        ]
+        tv.defaultParagraphStyle = p
+        tv.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        tv.textColor = .textColor
+        tv.insertionPointColor = .textColor
+        tv.typingAttributes = attrs
+        tv.placeholder = placeholder
+        tv.delegate = context.coordinator
+        tv.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: attrs))
+        context.coordinator.textView = tv
+
+        let scroll = EditorScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+        scroll.documentView = tv
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let tv = scroll.documentView as? NoteTextView else { return }
+        if tv.placeholder != placeholder { tv.placeholder = placeholder; tv.needsDisplay = true }
+        if !tv.hasMarkedText() && tv.string != text {
+            let p = NSMutableParagraphStyle()
+            p.lineSpacing = 4
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+                .foregroundColor: NSColor.textColor,
+                .paragraphStyle: p,
+            ]
+            tv.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: attrs))
+            tv.typingAttributes = attrs
+            tv.needsDisplay = true
+        }
+    }
+}
+
 /// 只读预览（大段文字用原生文本视图，避免 SwiftUI Text 卡顿）
 struct ReadOnlyText: NSViewRepresentable {
     let text: String

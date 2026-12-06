@@ -346,10 +346,8 @@ struct BookCheckSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("自定义敏感词 / 自查词表").font(.headline)
                 Text("每行一个词，体检时自动扫描全书。").font(.caption).foregroundStyle(.secondary)
-                TextEditor(text: $sensitiveDraft)
-                    .font(.body)
+                NoteTextEditor(text: $sensitiveDraft, placeholder: "每行一个敏感词或自查词…")
                     .frame(height: 220)
-                    .padding(4)
                     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
                 HStack {
                     Spacer()

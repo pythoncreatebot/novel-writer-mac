@@ -300,9 +300,8 @@ struct BookshelfSheet: View {
                 Text("书稿信息 · \(b.title)").font(.headline)
                 TextField("作者署名", text: $editAuthor).textFieldStyle(.roundedBorder)
                 Text("简介").font(.caption).foregroundStyle(.secondary)
-                TextEditor(text: $editSynopsis)
-                    .frame(height: 100)
-                    .padding(4)
+                NoteTextEditor(text: $editSynopsis, placeholder: "写几句故事简介…")
+                    .frame(height: 110)
                     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
                 HStack {
                     Button("选择 EPUB 封面图片…") { pickCover(for: b) }

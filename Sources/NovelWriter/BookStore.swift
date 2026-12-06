@@ -678,8 +678,8 @@ final class BookStore: ObservableObject {
     func setChapterMeta(_ id: UUID, storyTime: String?, storyPlace: String?, pov: String?) {
         guard let p = chapterLoc[id] else { return }
         func norm(_ s: String?) -> String? {
-            let t = s?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return t.isEmpty ? nil : t
+            guard let s, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return s
         }
         manifest.volumes[p.vi].chapters[p.ci].storyTime = norm(storyTime)
         manifest.volumes[p.vi].chapters[p.ci].storyPlace = norm(storyPlace)

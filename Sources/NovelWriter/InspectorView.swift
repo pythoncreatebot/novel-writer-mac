@@ -406,9 +406,8 @@ private struct CodexEditor: View {
 
                 Text(entry.kind == .character ? "外貌、性格、关系…（支持 [[条目名]] 互链）" : "描述（支持 [[条目名]] 互链）")
                     .font(.caption).foregroundStyle(.secondary)
-                TextEditor(text: $entry.detail)
-                    .font(.body).frame(minHeight: 90)
-                    .scrollContentBackground(.hidden).padding(4)
+                NoteTextEditor(text: $entry.detail, placeholder: entry.kind == .character ? "外貌、性格、经历、关系…" : "填写描述…")
+                    .frame(minHeight: 96)
                     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
 
                 let linked = CodexMentions.links(in: entry.detail)
@@ -681,8 +680,7 @@ private struct OutlinePanel: View {
                                 set: { store.setChapterMeta(id, storyTime: ch.storyTime, storyPlace: ch.storyPlace, pov: $0) }))
                                 .textFieldStyle(.roundedBorder).font(.caption)
                         }
-                        TextEditor(text: notes.synopsisBinding(id))
-                            .scrollContentBackground(.hidden).padding(4)
+                        NoteTextEditor(text: notes.synopsisBinding(id), placeholder: "写本章梗概、剧情要点、埋/收伏笔…")
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
                         Text("写这一章要发生什么、时间地点与 POV，方便几百章后核对不吃书。")
                             .font(.caption).foregroundStyle(.secondary)
@@ -701,8 +699,7 @@ private struct OutlinePanel: View {
                             ForEach(store.manifest.volumes) { v in Text(v.title).tag(v.id) }
                         }
                         .labelsHidden()
-                        TextEditor(text: notes.volumeOutlineBinding(vid))
-                            .scrollContentBackground(.hidden).padding(4)
+                        NoteTextEditor(text: notes.volumeOutlineBinding(vid), placeholder: "写本卷主线、起承转合、高潮与目标字数…")
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
                         Text("本卷主线、起承转合、高潮与预计字数。").font(.caption).foregroundStyle(.secondary)
                     }
@@ -711,9 +708,9 @@ private struct OutlinePanel: View {
                     Spacer(); Text("还没有卷").foregroundStyle(.secondary); Spacer()
                 }
             case 2:
-                TextEditor(text: Binding(get: { notes.data.outline },
-                                         set: { notes.data.outline = $0; notes.scheduleSave() }))
-                    .scrollContentBackground(.hidden).padding(4)
+                NoteTextEditor(text: Binding(get: { notes.data.outline },
+                                             set: { notes.data.outline = $0; notes.scheduleSave() }),
+                               placeholder: "写全书总纲、核心主线与结局走向…")
                     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
                     .padding(10)
             default:

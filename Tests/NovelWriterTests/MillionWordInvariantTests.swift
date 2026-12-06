@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import NovelWriter
 
@@ -509,5 +510,35 @@ final class MillionWordInvariantTests: XCTestCase {
             }
             return nil
         }
+    }
+
+    // MARK: I23 笔记/大纲多行编辑器首行汉字顶部不被裁切且输入法免疫
+
+    func testNoteTextEditorNeverClipsTopCJKLine() {
+        var text = "黑风城死囚营"
+        let binding = Binding(get: { text }, set: { text = $0 })
+        let host = NSHostingView(rootView: NoteTextEditor(text: binding, placeholder: "梗概").frame(width: 280, height: 140))
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+        win.isReleasedWhenClosed = false
+        win.contentView = host
+        win.orderFrontRegardless()
+        defer { win.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.layoutSubtreeIfNeeded()
+
+        func findNoteTV(_ v: NSView?) -> NoteTextEditor.NoteTextView? {
+            guard let v else { return nil }
+            if let tv = v as? NoteTextEditor.NoteTextView { return tv }
+            for s in v.subviews { if let tv = findNoteTV(s) { return tv } }
+            return nil
+        }
+        guard let tv = findNoteTV(host), let lm = tv.layoutManager, let tc = tv.textContainer else {
+            XCTFail("未找到 NoteTextEditor 内部文本视图"); return
+        }
+        XCTAssertGreaterThanOrEqual(tv.textContainerInset.height, 8, "顶部内边距不足会导致汉字顶部被裁切")
+        lm.ensureLayout(for: tc)
+        let firstLine = lm.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+        let topY = firstLine.minY + tv.textContainerOrigin.y
+        XCTAssertGreaterThanOrEqual(topY, 8, "首行文字顶部距离视图上沿过近（topY=\(topY)），汉字顶部会被裁切")
     }
 }
