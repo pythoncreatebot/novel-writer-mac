@@ -222,6 +222,8 @@ enum Importer {
         s.enumerateLines { line, _ in lines.append(SourceLine(text: line)) }
         // Markdown 标题：# 第一卷 / ## 第一章
         return lines.map { l in
+            // 绝大多数行不以 # 开头：先看第一个非空格字符，免得每行都复制一遍
+            guard let first = l.text.unicodeScalars.first(where: { !CharacterSet.whitespaces.contains($0) }), first == "#" else { return l }
             let t = l.text.trimmingCharacters(in: .whitespaces)
             guard t.hasPrefix("#") else { return l }
             let level = t.prefix { $0 == "#" }.count
@@ -239,10 +241,13 @@ enum Importer {
         "^(?:正文[\\s\u{3000}]*)?(第[\(numerals)]+[章回节集幕话折]|(序章|序言|序幕|楔子|引子|引言|前言|尾声|后记|终章|完结感言|番外|外传|间章)(?=\(sep)|[\(numerals)]|$)|Chapter\\s*\\d+|CHAPTER\\s*\\d+)")
     static let volumeRegex = try! NSRegularExpression(pattern: "^第[\(numerals)]+[卷部册](?=\(sep)|$)|^(卷[\(numerals)]+)(?=\(sep)|$)")
 
+    private static let trimSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}\u{00A0}\u{FEFF}\t"))
+    private static let bracketPairs: [Character: Character] = ["【": "】", "[": "]", "〖": "〗", "［": "］", "《": "》"]
+
     static func clean(_ line: String) -> String {
-        let t = line.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{3000}\u{00A0}\u{FEFF}\t")))
+        let t = line.trimmingCharacters(in: trimSet)
         // 【第一章 风起】、[第一章]、〖第一卷〗：去掉外面的括号
-        let pairs: [Character: Character] = ["【": "】", "[": "]", "〖": "〗", "［": "］", "《": "》"]
+        let pairs = bracketPairs
         if let f = t.first, let close = pairs[f], t.last == close, t.count > 2 {
             let inner = String(t.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
             if isChapterTitle(inner) || isVolumeTitle(inner) { return inner }
@@ -271,14 +276,26 @@ enum Importer {
         re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
     }
 
+    /// 两个标题正则都锚在行首，能匹配的行第一个字只可能是这些。
+    /// 先看首字，绝大多数正文行不用数字数、不用跑正则（几十万字导入快很多）
+    static let chapterFirstChars: Set<Unicode.Scalar> = ["正", "第", "序", "楔", "引", "前", "尾", "后", "终", "完", "番", "外", "间", "C"]
+    static let volumeFirstChars: Set<Unicode.Scalar> = ["第", "卷"]
+
+    /// 不超过 max 个字（UTF-16 长度不超过时一定不超过，不用逐字数）
+    private static func isShort(_ s: String, max: Int) -> Bool {
+        s.utf16.count <= max || s.count <= max
+    }
+
     /// 像标题的行：短、以“第X章”等开头，不像一句正文
     static func isChapterTitle(_ s: String) -> Bool {
-        guard !s.isEmpty, s.count <= 40, matches(chapterRegex, s) else { return false }
+        guard let f = s.unicodeScalars.first, chapterFirstChars.contains(f),
+              isShort(s, max: 40), matches(chapterRegex, s) else { return false }
         return !looksLikeSentence(s)
     }
 
     static func isVolumeTitle(_ s: String) -> Bool {
-        guard !s.isEmpty, s.count <= 40, matches(volumeRegex, s) else { return false }
+        guard let f = s.unicodeScalars.first, volumeFirstChars.contains(f),
+              isShort(s, max: 40), matches(volumeRegex, s) else { return false }
         return !looksLikeSentence(s)
     }
 

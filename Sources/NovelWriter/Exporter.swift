@@ -371,6 +371,8 @@ enum Exporter {
         }
         // 每卷、每章另起一页（章节紧跟卷名时不再分页）
         var breakChars: [Int] = []
+        // 每个书签标题（卷名、章名）在全文里的位置，排版后换算成页码
+        var titleChars: [Int] = []
         // 扉页：书名和作者放在页面上部三分之一处
         let cover = NSMutableParagraphStyle()
         cover.alignment = .center
@@ -387,12 +389,14 @@ enum Exporter {
             var justBroke = false
             if book.includeVolumeTitles {
                 breakChars.append(out.length)
+                titleChars.append(out.length)
                 justBroke = true
                 add(part.title, font: NSFontManager.shared.convert(titleFont, toSize: 20), style: center)
             }
             for ch in part.chapters {
                 if !justBroke { breakChars.append(out.length) }
                 justBroke = false
+                titleChars.append(out.length)
                 add(ch.title, font: titleFont, style: center)
                 for p in ch.paragraphs { add(p, font: bodyFont, style: body) }
             }
@@ -427,6 +431,7 @@ enum Exporter {
         tv.isVerticallyResizable = true
         tv.backgroundColor = .white
         tv.textStorage?.setAttributedString(out)
+        var titleYs: [CGFloat] = []
         if let lm = tv.layoutManager, let tc = tv.textContainer {
             lm.ensureLayout(for: tc)
             tv.setFrameSize(NSSize(width: width, height: lm.usedRect(for: tc).height + 20))
@@ -435,17 +440,26 @@ enum Exporter {
                 let g = lm.glyphIndexForCharacter(at: c)
                 return lm.lineFragmentRect(forGlyphAt: g, effectiveRange: nil).minY
             }
+            titleYs = titleChars.map { c in
+                guard c < out.length else { return .greatestFiniteMagnitude }
+                return lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: c), effectiveRange: nil).minY
+            }
         }
         let op = NSPrintOperation(view: tv, printInfo: info)
         op.showsPrintPanel = false
         op.showsProgressPanel = false
         if !op.run() { throw CocoaError(.fileWriteUnknown) }
-        addPDFOutline(book, at: url)
+        // 分页时记下了每页顶端的位置，标题所在页直接算出来，不用再逐页提取文字去找
+        let tops = tv.pageTops.sorted()
+        let pages = titleYs.map { y in max(0, (tops.lastIndex { $0 <= y + 0.5 } ?? 0)) }
+        addPDFOutline(book, at: url, titlePages: tops.isEmpty ? nil : (pages, tops.count))
     }
 
     /// 给 PDF 加书签目录（预览的侧栏里能按卷、章跳转）和书名、作者信息。
     /// 卷、章都从新页开始，按顺序找开头几行是该标题的页。
-    static func addPDFOutline(_ book: ExportBook, at url: URL) {
+    /// titlePages：排版时算好的各标题页码（卷名、章名按出现顺序）和总页数；
+    /// 总页数和实际 PDF 对不上时退回到按页面文字查找。
+    static func addPDFOutline(_ book: ExportBook, at url: URL, titlePages: (pages: [Int], count: Int)? = nil) {
         guard let doc = PDFDocument(url: url) else { return }
         var attrs = doc.documentAttributes ?? [:]
         attrs[PDFDocumentAttribute.titleAttribute] = book.title
@@ -457,15 +471,29 @@ enum Exporter {
         func norm(_ s: String) -> String {
             s.precomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).joined()
         }
-        let heads: [[String]] = (0..<doc.pageCount).map { i in
-            let lines = (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines)
-                .map(norm).filter { !$0.isEmpty }
-            return Array(lines.prefix(3)) // 页脚可能被提取在最前面
+        let known = titlePages.flatMap { $0.count == doc.pageCount ? $0.pages : nil }
+        var nextTitle = 0
+        // 逐页提取文字很慢（800 页要好几秒），只在算好的页码不可用时才做
+        var headsCache: [[String]]?
+        func pageHeads() -> [[String]] {
+            if let h = headsCache { return h }
+            let h: [[String]] = (0..<doc.pageCount).map { i in
+                let lines = (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines)
+                    .map(norm).filter { !$0.isEmpty }
+                return Array(lines.prefix(3)) // 页脚可能被提取在最前面
+            }
+            headsCache = h
+            return h
         }
         var cursor = 1 // 第 0 页是扉页
         func findPage(_ title: String) -> PDFPage? {
+            if let known {
+                defer { nextTitle += 1 }
+                return known.indices.contains(nextTitle) ? doc.page(at: known[nextTitle]) : nil
+            }
             let t = norm(title)
             guard !t.isEmpty else { return nil }
+            let heads = pageHeads()
             var i = cursor
             while i < heads.count {
                 if heads[i].contains(where: { $0 == t || $0.hasPrefix(t) }) {
@@ -507,10 +535,13 @@ final class PDFPageTextView: NSTextView {
     var footer = ""
     /// 需要另起一页的位置（卷名、章名所在行的顶部）
     var breakYs: [CGFloat] = []
+    /// 分页时每页的顶端（视图坐标），用来算书签页码
+    private(set) var pageTops = Set<CGFloat>()
 
     override func adjustPageHeightNew(_ newBottom: UnsafeMutablePointer<CGFloat>, top oldTop: CGFloat,
                                       bottom oldBottom: CGFloat, limit bottomLimit: CGFloat) {
         super.adjustPageHeightNew(newBottom, top: oldTop, bottom: oldBottom, limit: bottomLimit)
+        pageTops.insert(oldTop)
         if let y = breakYs.first(where: { $0 > oldTop + 1 && $0 < newBottom.pointee }) {
             newBottom.pointee = y
         }
