@@ -352,7 +352,9 @@ enum SelfTest {
         check("排版面板放得下 \(dark ? "深色" : "浅色")", need <= FormatControls.panelWidth + 0.5,
               "内容需要 \(Int(need)) / 弹窗 \(Int(FormatControls.panelWidth))")
 
-        let host = NSHostingView(rootView: FormatControls().padding(16).frame(width: FormatControls.panelWidth))
+        // cacheDisplay 不画窗口底色，要自己铺一层，否则深色截图是透明底上的白字
+        let host = NSHostingView(rootView: FormatControls().padding(16).frame(width: FormatControls.panelWidth)
+            .background(Color(nsColor: .windowBackgroundColor)))
         let size = host.fittingSize
         let panel = NSPanel(contentRect: NSRect(x: 60, y: 60, width: size.width, height: size.height),
                             styleMask: [.borderless], backing: .buffered, defer: false)
