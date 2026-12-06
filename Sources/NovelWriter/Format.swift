@@ -152,7 +152,12 @@ enum FontChoices {
 }
 
 /// 排版面板（设置窗口和工具栏弹窗共用）
+/// 用 Grid 自己排两列：左边中文名称右对齐，右边控件左对齐。
+/// 不用 Form：Form 在弹窗里会把 Stepper 的标签挤掉，分段控件也会被截断。
 struct FormatControls: View {
+    /// 弹窗宽度。五个背景色块 + 标签列刚好放下，自检会核对内容不超出
+    static let panelWidth: CGFloat = 380
+
     @AppStorage(Pref.fontFamily) private var fontFamily = "Songti SC"
     @AppStorage(Pref.fontSize) private var fontSize = 18.0
     @AppStorage(Pref.lineHeight) private var lineHeight = 1.8
@@ -163,42 +168,107 @@ struct FormatControls: View {
     @AppStorage(Pref.appearance) private var appearance = AppAppearance.system.rawValue
 
     var body: some View {
-        Form {
-            Picker("字体", selection: $fontFamily) {
-                ForEach(FontChoices.available, id: \.0) { item in
-                    Text(item.1).tag(item.0)
+        VStack(alignment: .leading, spacing: 14) {
+            section("文字")
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    label("字体")
+                    Picker("字体", selection: $fontFamily) {
+                        ForEach(FontChoices.available, id: \.0) { item in
+                            Text(item.1).tag(item.0)
+                        }
+                        Divider()
+                        ForEach(FontChoices.allFamilies.filter { f in !FontChoices.preferred.contains { $0.0 == f } }, id: \.self) { f in
+                            Text(f).tag(f)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Divider()
-                ForEach(FontChoices.allFamilies.filter { f in !FontChoices.preferred.contains { $0.0 == f } }, id: \.self) { f in
-                    Text(f).tag(f)
+                stepperRow("字号", value: $fontSize, range: 12...40, step: 1, format: "%.0f pt")
+                stepperRow("行距", value: $lineHeight, range: 1.0...3.0, step: 0.1, format: "%.1f 倍")
+                stepperRow("段距", value: $paragraphSpacing, range: 0...40, step: 2, format: "%.0f pt")
+                stepperRow("首行缩进", value: $indentChars, range: 0...4, step: 1, format: "%.0f 字")
+                stepperRow("版心宽度", value: $columnWidth, range: 480...1400, step: 40, format: "%.0f pt")
+            }
+
+            Divider()
+            section("颜色")
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow(alignment: .top) {
+                    label("背景").padding(.top, 6)
+                    HStack(spacing: 8) {
+                        swatch(raw: EditorTheme.autoRaw, title: "自动", themes: [.paper, .night])
+                            .help("自动：浅色外观用暖纸，深色外观用夜间")
+                        ForEach(EditorTheme.allCases) { t in
+                            swatch(raw: t.rawValue, title: t.label, themes: [t])
+                        }
+                    }
+                }
+                GridRow {
+                    label("外观")
+                    Picker("外观", selection: $appearance) {
+                        ForEach(AppAppearance.allCases) { a in Text(a.label).tag(a.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
             }
-            stepperRow("字号", value: $fontSize, range: 12...40, step: 1, format: "%.0f pt")
-            stepperRow("行距", value: $lineHeight, range: 1.0...3.0, step: 0.1, format: "%.1f 倍")
-            stepperRow("段距", value: $paragraphSpacing, range: 0...40, step: 2, format: "%.0f pt")
-            stepperRow("首行缩进", value: $indentChars, range: 0...4, step: 1, format: "%.0f 字")
-            stepperRow("版心宽度", value: $columnWidth, range: 480...1400, step: 40, format: "%.0f pt")
-            Picker("背景", selection: $theme) {
-                Text("自动").tag(EditorTheme.autoRaw)
-                ForEach(EditorTheme.allCases) { t in Text(t.label).tag(t.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .help("自动：浅色外观用暖纸，深色外观用夜间")
-            Picker("外观", selection: $appearance) {
-                ForEach(AppAppearance.allCases) { a in Text(a.label).tag(a.rawValue) }
-            }
-            .pickerStyle(.segmented)
         }
         .onChange(of: appearance) { _ in AppAppearance.apply() }
     }
 
+    private func section(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+    }
+
+    private func label(_ title: String) -> some View {
+        Text(title)
+            .lineLimit(1)
+            .fixedSize()
+            .gridColumnAlignment(.trailing)
+    }
+
     private func stepperRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String) -> some View {
-        Stepper(value: value, in: range, step: step) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(String(format: format, value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
+        GridRow {
+            label(title)
+            HStack(spacing: 6) {
+                Text(String(format: format, value.wrappedValue))
+                    .monospacedDigit()
+                    .frame(minWidth: 64, alignment: .trailing)
+                Stepper(title, value: value, in: range, step: step).labelsHidden()
+                Spacer(minLength: 0)
             }
         }
+    }
+
+    /// 背景色块：圆角方块显示真实颜色，下面写名称；选中的加强调色描边
+    private func swatch(raw: String, title: String, themes: [EditorTheme]) -> some View {
+        let selected = theme == raw
+        return Button { theme = raw } label: {
+            VStack(spacing: 4) {
+                HStack(spacing: 0) {
+                    ForEach(themes) { t in
+                        Color(nsColor: t.background)
+                            .overlay(Text("文").font(.system(size: 12)).foregroundStyle(Color(nsColor: t.text)))
+                    }
+                }
+                .frame(width: 44, height: 30)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: selected ? 2.5 : 0).padding(-3))
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .frame(width: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("背景：\(title)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

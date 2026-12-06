@@ -11,15 +11,17 @@ import SwiftUI
 @MainActor
 final class BookStore: ObservableObject {
     let folder: URL
-    @Published var manifest: BookManifest
+    @Published var manifest: BookManifest { didSet { people.schedule() } }
     @Published var selectedChapterID: UUID?
     @Published var trash: [TrashItem] = []
     /// 磁盘上的章节内容被外部改动（替换、恢复历史）后加一，编辑器据此重载
-    @Published var reloadToken = 0
+    @Published var reloadToken = 0 { didSet { people.schedule() } }
     @Published var renamingID: UUID?
 
     let notes: NotesStore
     let stats: StatsStore
+    /// 后台识别正文里的人物（设定库显示后才开始）
+    let people = PeopleScanner()
 
     /// 编辑器注册：把未保存的内容立即写盘
     var flushHandler: (() -> Void)?
@@ -79,6 +81,7 @@ final class BookStore: ObservableObject {
             stats.persist()
         }
         stats.recalcTotal(validIDs: Set(allChapters.map(\.id)))
+        people.attach(self)
         selectedChapterID = UserDefaults.standard.string(forKey: lastChapterKey).flatMap(UUID.init(uuidString:))
             .flatMap { id in allChapters.contains { $0.id == id } ? id : nil } ?? allChapters.first?.id
     }
@@ -130,6 +133,7 @@ final class BookStore: ObservableObject {
         }
         stats.setCount(id, count ?? WordCounter.count(text), countTowardToday: true)
         stats.persist(on: io)
+        people.schedule()
         // 持续写作时每 10 分钟留一个版本
         if let last = lastSnapshotAt[id], Date().timeIntervalSince(last) < 600 { return }
         snapshot(id, text)
@@ -279,12 +283,6 @@ final class BookStore: ObservableObject {
                 return
             }
         }
-    }
-
-    func moveChapters(inVolume volumeID: UUID, from: IndexSet, to: Int) {
-        guard let vi = manifest.volumes.firstIndex(where: { $0.id == volumeID }) else { return }
-        manifest.volumes[vi].chapters.move(fromOffsets: from, toOffset: to)
-        saveManifest()
     }
 
     func moveChapter(_ id: UUID, toVolume volumeID: UUID) {

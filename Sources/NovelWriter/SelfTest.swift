@@ -137,6 +137,20 @@ enum SelfTest {
         check("设定库打开指定条目", store.notes.revealEntryID == nil)
         await shot("03b-设定库条目出场")
 
+        // 5b. 自动识别人物：第二章写进几个新人物，设定库里应列出来（沈砚已有条目，不再提示）
+        let cast = "\n顾长风推门进来，林晚晴抬起头。“你来了。”林晚晴说。顾长风点点头：“欧阳青的人到了城南。”林晚晴皱眉道：“这么快？”顾长风笑道：“比我们想的快。”沈砚没有说话。"
+        store.writeChapter(secondID, store.readChapter(secondID) + cast)
+        store.people.activate()
+        store.people.refresh()
+        await store.people.waitUntilIdle()
+        let pendingNames = PeopleScanner.pending(store.people.candidates, codex: store.notes.data.codex,
+                                                 ignored: store.notes.data.ignoredNames ?? []).map(\.name)
+        check("自动识别人物", pendingNames.contains("顾长风") && pendingNames.contains("林晚晴") && !pendingNames.contains("沈砚"),
+              pendingNames.joined(separator: "、"))
+        store.people.revealToken += 1
+        await sleep(1.2)
+        await shot("03c-自动识别人物")
+
         // 6. 历史版本
         store.flushHandler?()
         store.snapshot(firstID, store.readChapter(firstID) + "（历史版本测试）")
@@ -179,6 +193,8 @@ enum SelfTest {
         app.showSearch = true; await sleep(1.2); await shotSheet("07-全书搜索替换"); app.showSearch = false; await sleep(0.8)
         app.showHistory = true; await sleep(1.2); await shotSheet("08-历史版本"); app.showHistory = false; await sleep(0.8)
         app.showExport = true; await sleep(1.2); await shotSheet("09-导出"); app.showExport = false; await sleep(0.8)
+        await shotFormatPanel("11-排版面板-浅色", dark: false)
+        await shotFormatPanel("11b-排版面板-深色", dark: true)
 
         // 10. 主题与专注模式
         UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme)
@@ -323,11 +339,13 @@ enum SelfTest {
         await sleep(0.3)
         guard let w = window, let view = w.contentView?.superview ?? w.contentView else { return }
         view.layoutSubtreeIfNeeded()
+        savePNG(view, name)
+    }
+
+    private static func savePNG(_ view: NSView, _ name: String) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
-        if let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
-        }
+        try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
     }
 
     private static func shotSheet(_ name: String) async {
@@ -336,11 +354,35 @@ enum SelfTest {
             return
         }
         check("弹窗 \(name)", true)
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        if let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
+        savePNG(view, name)
+    }
+
+    /// 排版弹窗：按工具栏弹窗的同样宽度单独放进一个小窗截图，并核对内容宽度放得下（不截断分段控件）
+    private static func shotFormatPanel(_ name: String, dark: Bool) async {
+        let natural = NSHostingView(rootView: FormatControls().padding(16).fixedSize())
+        let need = natural.fittingSize.width
+        check("排版面板放得下 \(dark ? "深色" : "浅色")", need <= FormatControls.panelWidth + 0.5,
+              "内容需要 \(Int(need)) / 弹窗 \(Int(FormatControls.panelWidth))")
+
+        // cacheDisplay 不画窗口底色，要自己铺一层，否则深色截图是透明底上的白字
+        let host = NSHostingView(rootView: FormatControls().padding(16).frame(width: FormatControls.panelWidth)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let size = host.fittingSize
+        let panel = NSPanel(contentRect: NSRect(x: 60, y: 60, width: size.width, height: size.height),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        panel.backgroundColor = .windowBackgroundColor
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        await sleep(0.8)
+        host.layoutSubtreeIfNeeded()
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
+            }
         }
+        panel.orderOut(nil)
     }
 
     /// 把 PDF 第一页渲染成 PNG，检查排版和页脚

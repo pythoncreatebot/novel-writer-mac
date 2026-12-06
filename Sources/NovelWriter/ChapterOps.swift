@@ -26,12 +26,6 @@ extension BookStore {
         reloadToken += 1
     }
 
-    func canMergeWithNext(_ id: UUID?) -> Bool {
-        guard let id, let vi = volumeIndex(containing: id),
-              let ci = manifest.volumes[vi].chapters.firstIndex(where: { $0.id == id }) else { return false }
-        return ci + 1 < manifest.volumes[vi].chapters.count
-    }
-
     /// 在 location（UTF-16 偏移）处把本章拆成两章。
     /// 光标后第一行像章节名（“第X章 …”）就用它当新章标题。
     @discardableResult

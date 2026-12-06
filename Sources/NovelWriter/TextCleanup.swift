@@ -12,7 +12,6 @@ struct CleanupOptions: Equatable {
 }
 
 enum TextCleanup {
-    private static let cjk = "\\p{Han}"
     private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 
     // 相邻的几段（“...。。。”“--——”）合成一个，否则整理两次结果不同
