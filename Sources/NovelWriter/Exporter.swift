@@ -453,29 +453,17 @@ enum Exporter {
         attrs[PDFDocumentAttribute.creatorAttribute] = "小说写作"
         doc.documentAttributes = attrs
 
-        // PDF 里提取出的文字常把“一”“人”等字映射成康熙部首（⼀ ⼈），NFKC 归一后再比
-        func norm(_ s: String) -> String {
-            s.precomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).joined()
-        }
         let heads: [[String]] = (0..<doc.pageCount).map { i in
             let lines = (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines)
-                .map(norm).filter { !$0.isEmpty }
+                .map(outlineNorm).filter { !$0.isEmpty }
             return Array(lines.prefix(3)) // 页脚可能被提取在最前面
         }
-        var cursor = 1 // 第 0 页是扉页
-        func findPage(_ title: String) -> PDFPage? {
-            let t = norm(title)
-            guard !t.isEmpty else { return nil }
-            var i = cursor
-            while i < heads.count {
-                if heads[i].contains(where: { $0 == t || $0.hasPrefix(t) }) {
-                    cursor = i
-                    return doc.page(at: i)
-                }
-                i += 1
-            }
-            return nil
+        var entries: [(title: String, isVolume: Bool)] = []
+        for part in book.parts {
+            if book.includeVolumeTitles { entries.append((part.title, true)) }
+            for ch in part.chapters { entries.append((ch.title, false)) }
         }
+        var pages = outlinePages(heads: heads, entries: entries)[...]
         func item(_ title: String, _ page: PDFPage) -> PDFOutline {
             let o = PDFOutline()
             o.label = title
@@ -485,13 +473,13 @@ enum Exporter {
         let root = PDFOutline()
         for part in book.parts {
             var parent = root
-            if book.includeVolumeTitles, let page = findPage(part.title) {
+            if book.includeVolumeTitles, let p = pages.popFirst(), let i = p, let page = doc.page(at: i) {
                 let v = item(part.title, page)
                 root.insertChild(v, at: root.numberOfChildren)
                 parent = v
             }
             for ch in part.chapters {
-                guard let page = findPage(ch.title) else { continue }
+                guard let p = pages.popFirst(), let i = p, let page = doc.page(at: i) else { continue }
                 parent.insertChild(item(ch.title, page), at: parent.numberOfChildren)
             }
             if parent !== root { parent.isOpen = true }
@@ -499,6 +487,32 @@ enum Exporter {
         guard root.numberOfChildren > 0 else { doc.write(to: url); return }
         doc.outlineRoot = root
         doc.write(to: url)
+    }
+}
+
+extension Exporter {
+    /// PDF 里提取出的文字常把“一”“人”等字映射成康熙部首（⼀ ⼈），NFKC 归一后再比；空白全部去掉
+    static func outlineNorm(_ s: String) -> String {
+        s.precomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).joined()
+    }
+
+    /// 按顺序给每个书签条目（卷名或章名）找所在页：heads[i] 是第 i 页开头几行（已归一化），第 0 页是扉页。
+    /// 返回每个条目的页号，找不到为 nil。
+    static func outlinePages(heads: [[String]], entries: [(title: String, isVolume: Bool)]) -> [Int?] {
+        var cursor = 1
+        return entries.map { e in
+            let t = outlineNorm(e.title)
+            guard !t.isEmpty else { return nil }
+            var i = cursor
+            while i < heads.count {
+                if heads[i].contains(where: { $0 == t || $0.hasPrefix(t) }) {
+                    cursor = i
+                    return i
+                }
+                i += 1
+            }
+            return nil
+        }
     }
 }
 
