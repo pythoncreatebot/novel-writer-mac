@@ -53,8 +53,7 @@ enum Importer {
         let lines = try readLines(url)
         var book = split(lines, title: cleanBookTitle(title))
         book.author = findAuthor(lines)
-        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
-        return book
+        return try nonEmpty(book)
     }
 
     /// 选了多个文件：一个文件一章（文件里本身有多章就照常分章），按文件名自然顺序
@@ -73,9 +72,7 @@ enum Importer {
         }
         if !chapters.isEmpty { volumes.insert(ImportedBook.Volume(title: "第一卷", chapters: chapters), at: 0) }
         let title = sorted.first.map { $0.deletingLastPathComponent().lastPathComponent } ?? "导入的书"
-        let book = ImportedBook(title: title, volumes: volumes)
-        guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
-        return book
+        return try nonEmpty(ImportedBook(title: title, volumes: volumes))
     }
 
     /// 一个文件夹：里面的文件各成一章；子文件夹各成一卷
@@ -97,7 +94,10 @@ enum Importer {
             }
         }
         if !loose.isEmpty { volumes.insert(.init(title: volumes.isEmpty ? "第一卷" : "正文", chapters: loose), at: 0) }
-        let book = ImportedBook(title: cleanBookTitle(dir.lastPathComponent), volumes: volumes)
+        return try nonEmpty(ImportedBook(title: cleanBookTitle(dir.lastPathComponent), volumes: volumes))
+    }
+
+    private static func nonEmpty(_ book: ImportedBook) throws -> ImportedBook {
         guard book.chapterCount > 0, book.wordCount > 0 else { throw ImportError.empty }
         return book
     }

@@ -337,11 +337,13 @@ enum SelfTest {
         await sleep(0.3)
         guard let w = window, let view = w.contentView?.superview ?? w.contentView else { return }
         view.layoutSubtreeIfNeeded()
+        savePNG(view, name)
+    }
+
+    private static func savePNG(_ view: NSView, _ name: String) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
-        if let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
-        }
+        try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
     }
 
     private static func shotSheet(_ name: String) async {
@@ -350,11 +352,7 @@ enum SelfTest {
             return
         }
         check("弹窗 \(name)", true)
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        if let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: outDir.appendingPathComponent("screenshots/\(name).png"))
-        }
+        savePNG(view, name)
     }
 
     /// 把 PDF 第一页渲染成 PNG，检查排版和页脚

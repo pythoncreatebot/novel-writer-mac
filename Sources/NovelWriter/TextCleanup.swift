@@ -12,7 +12,6 @@ struct CleanupOptions: Equatable {
 }
 
 enum TextCleanup {
-    private static let cjk = "\\p{Han}"
     private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 
     private static let ellipsis = re("\\.{3,}|。{3,}|…+|·{3,}|．{3,}")

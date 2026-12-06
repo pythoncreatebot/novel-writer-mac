@@ -285,12 +285,6 @@ final class BookStore: ObservableObject {
         }
     }
 
-    func moveChapters(inVolume volumeID: UUID, from: IndexSet, to: Int) {
-        guard let vi = manifest.volumes.firstIndex(where: { $0.id == volumeID }) else { return }
-        manifest.volumes[vi].chapters.move(fromOffsets: from, toOffset: to)
-        saveManifest()
-    }
-
     func moveChapter(_ id: UUID, toVolume volumeID: UUID) {
         guard let from = volumeIndex(containing: id),
               let to = manifest.volumes.firstIndex(where: { $0.id == volumeID }), from != to,
