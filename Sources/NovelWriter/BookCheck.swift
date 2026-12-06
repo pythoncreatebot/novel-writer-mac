@@ -4,6 +4,7 @@ struct BookIssue: Identifiable, Hashable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
         case empty = "空章节", short = "字数偏少", duplicate = "章名重复", numbering = "编号不连续"
         case todo = "待办标记", punctuation = "半角标点", nameTypo = "疑似人名错字", sensitive = "敏感词", cliche = "高频口头禅"
+        case continuity = "人物状态冲突", forgottenForeshadow = "长期未收伏笔"
     }
     let id = UUID()
     let kind: Kind, chapterID: UUID, chapterTitle: String, detail: String
@@ -196,6 +197,25 @@ enum BookCheck {
         let typoIndex = charNames.isEmpty ? nil : TypoIndex(codexNames: charNames, knownSet: allNames)
         let sensRE = CodexMentions.regex(for: sensitiveWords.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
 
+        // 防吃书检查预处理：长期未收伏笔 + 已故/退场角色规则
+        let orderByID = Dictionary(uniqueKeysWithValues: chapters.enumerated().map { ($0.element.id, $0.offset) })
+        let chByID = Dictionary(uniqueKeysWithValues: chapters.map { ($0.id, $0) })
+        for e in codex where e.kind == .foreshadow && !e.resolved {
+            guard let pid = e.plantedChapter, let pOrd = orderByID[pid], let ch = chByID[pid] else { continue }
+            let lastOrd = (e.progressChapters ?? []).compactMap { orderByID[$0] }.max().map { max(pOrd, $0) } ?? pOrd
+            let gap = chapters.count - 1 - lastOrd
+            if gap >= 30 {
+                let nm = e.name.isEmpty ? "（未命名伏笔）" : e.name
+                structural.append(BookIssue(kind: .forgottenForeshadow, chapterID: ch.id, chapterTitle: ch.title,
+                                            detail: "伏笔「\(nm)」距最新章已有 \(gap) 章未推进/回收"))
+            }
+        }
+        let retiredChecks: [(name: String, statusLabel: String, cutoffOrder: Int, re: NSRegularExpression)] = codex.compactMap { e in
+            guard e.kind == .character, let st = e.status, st != .active, let re = CodexMentions.regex(for: CodexMentions.names(of: e)) else { return nil }
+            let cutoff = (e.events ?? []).compactMap { $0.chapterID.flatMap { orderByID[$0] } }.max() ?? -1
+            return (e.name.isEmpty ? "（未命名）" : e.name, st.label, cutoff, re)
+        }
+
         let perChapter = LockedArray<[BookIssue]>(repeating: [], count: chapters.count)
         DispatchQueue.concurrentPerform(iterations: chapters.count) { i in
             let ch = chapters[i], text = texts[i], chars = Array(text.utf16), cn = chars.count
@@ -228,6 +248,16 @@ enum BookCheck {
             }
             if halfCount > 0 { local.append(BookIssue(kind: .punctuation, chapterID: ch.id, chapterTitle: ch.title, detail: "\(halfCount) 处汉字后的半角标点，可用“排版整理”一键改")) }
             if let ti = typoIndex, !ti.lengths.isEmpty { local.append(contentsOf: findNameTypos(index: ti, chars: chars, chapterID: ch.id, chapterTitle: ch.title)) }
+            if !retiredChecks.isEmpty {
+                let nsLen = (text as NSString).length
+                for rc in retiredChecks where i > rc.cutoffOrder {
+                    let ms = rc.re.matches(in: text, range: NSRange(location: 0, length: nsLen))
+                    if ms.count >= 2, let first = ms.first {
+                        local.append(BookIssue(kind: .continuity, chapterID: ch.id, chapterTitle: ch.title,
+                                               detail: "「\(rc.name)」已标为\(rc.statusLabel)，本章却出现 \(ms.count) 次（请核对是否吃书或回忆）", range: first.range))
+                    }
+                }
+            }
             if let sre = sensRE {
                 let ns = text as NSString, ms = sre.matches(in: text, range: NSRange(location: 0, length: ns.length))
                 if let f = ms.first { local.append(BookIssue(kind: .sensitive, chapterID: ch.id, chapterTitle: ch.title, detail: "\(ms.count) 处，如「\(ns.substring(with: f.range))」", range: f.range)) }
@@ -270,6 +300,7 @@ struct BookCheckSheet: View {
                 }.controlSize(.small)
                 Stepper("少于 \(minWords) 字提醒", value: $minWords, in: 0...10000, step: 500).font(.callout)
             }
+            Text("自动排查防吃书（已故/退场角色再出场、超过 30 章未收伏笔）、人名错别字、章节跳号、待办标记、半角标点、口头禅与敏感词。").font(.caption).foregroundStyle(.secondary)
             if issues.isEmpty && !running {
                 Spacer(); Label("没有发现问题，可以放心导出或上传。", systemImage: "checkmark.seal").foregroundStyle(.secondary).frame(maxWidth: .infinity); Spacer()
             } else {

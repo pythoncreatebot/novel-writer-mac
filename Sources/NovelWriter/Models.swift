@@ -139,6 +139,15 @@ struct CodexEntry: Codable, Identifiable, Hashable {
     var resolvedChapter: UUID? = nil
 }
 
+struct StoryScrap: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var title: String = ""
+    var body: String
+    var createdAt: Date = Date()
+    var pinned: Bool = false
+    var used: Bool = false
+}
+
 struct BookNotes: Codable {
     var outline: String = ""
     var volumeOutlines: [UUID: String]? = nil
@@ -147,6 +156,7 @@ struct BookNotes: Codable {
     var ignoredNames: [String]? = nil
     var customSensitiveWords: [String]? = nil
     var relations: [CodexRelation]? = nil
+    var scraps: [StoryScrap]? = nil
 }
 
 // MARK: - 界面状态（state.json）、统计（stats.json）、回收站（trash.json）
@@ -234,6 +244,47 @@ enum CodexMentions {
                 .replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             return CodexMention(chapterID: ch.id, chapterTitle: ch.title, count: matches.count, firstRange: first.range, context: ctx)
         }
+    }
+}
+
+/// 正文光标/选区极速查设定（按最长名/别名优先，用于写正文时零打断浮窗速查）
+enum CodexQuickLookup {
+    static func match(in text: String, selection: NSRange, codex: [CodexEntry]) -> CodexEntry? {
+        guard !codex.isEmpty else { return nil }
+        let ns = text as NSString, len = ns.length
+        guard len > 0 else { return nil }
+        let loc = max(0, min(selection.location, len))
+        if selection.length > 0 && NSMaxRange(selection) <= len {
+            let sel = ns.substring(with: selection).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !sel.isEmpty {
+                let low = sel.lowercased()
+                if let hit = codex.first(where: { CodexMentions.names(of: $0).contains { $0.lowercased() == low } }) { return hit }
+            }
+        }
+        let winStart = max(0, loc - 16), winEnd = min(len, loc + max(selection.length, 1) + 16)
+        let win = ns.substring(with: NSRange(location: winStart, length: winEnd - winStart)) as NSString
+        let cursor = loc - winStart
+        var best: (entry: CodexEntry, nameLen: Int, dist: Int)?
+        for e in codex {
+            for name in CodexMentions.names(of: e) where !name.isEmpty {
+                var pos = 0
+                while pos < win.length {
+                    let r = win.range(of: name, options: [.caseInsensitive, .literal], range: NSRange(location: pos, length: win.length - pos))
+                    if r.location == NSNotFound { break }
+                    let end = NSMaxRange(r)
+                    if cursor >= r.location && cursor <= end {
+                        if best == nil || best!.dist > 0 || name.count > best!.nameLen { best = (e, name.count, 0) }
+                    } else if selection.length == 0 {
+                        let d = cursor < r.location ? (r.location - cursor) : (cursor - end)
+                        if d <= 2 && (best == nil || (best!.dist > 0 && (d < best!.dist || (d == best!.dist && name.count > best!.nameLen)))) {
+                            best = (e, name.count, d)
+                        }
+                    }
+                    pos = end
+                }
+            }
+        }
+        return best?.entry
     }
 }
 

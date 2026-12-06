@@ -811,9 +811,149 @@ final class MillionWordInvariantTests: XCTestCase {
     // MARK: I30 弹窗互斥状态完备性 + 排版面板宽度适配
 
     func testActiveSheetMutualExclusionAndFormatPanelGeometry() {
-        let all: [ActiveSheet] = [.search, .history, .trash, .export, .newBook, .renameBook, .importBook, .cleanup, .renumber, .bookCheck, .welcome, .quickSwitcher, .bookshelf, .relationGraph]
+        let all: [ActiveSheet] = [.search, .history, .trash, .export, .newBook, .renameBook, .importBook, .cleanup, .renumber, .bookCheck, .welcome, .quickSwitcher, .bookshelf, .relationGraph, .storyBoard, .renameEntity]
         XCTAssertEqual(Set(all.map(\.id)).count, all.count, "ActiveSheet 标识必须唯一")
         let need = NSHostingView(rootView: FormatControls().padding(16).fixedSize()).fittingSize.width
         XCTAssertLessThanOrEqual(need, FormatControls.panelWidth + 0.5, "排版面板内容宽度 \(need) 超出 panelWidth \(FormatControls.panelWidth)")
+    }
+
+    // MARK: I31 正文光标速查设定（最长名优先、别名不分大小写、任意边界不崩）
+
+    func testCodexQuickLookupLongestMatchAndBoundarySafety() {
+        let shortE = CodexEntry(kind: .character, name: "沈")
+        var longE = CodexEntry(kind: .character, name: "沈砚", detail: "说书人"); longE.aliases = "沈先生、ShenYan"
+        let placeE = CodexEntry(kind: .place, name: "黑风城", detail: "边塞古城")
+        let codex = [shortE, longE, placeE]
+
+        Prop.forAll("I31：光标落在任意位置（含起止与代理对表情）不崩；命中重叠词时最长名优先，选区/别名不分大小写", iterations: 120) { r, _ in
+            let text = "🔥夜色下，沈砚和shenyan走进黑风城死囚营🐉。"
+            let ns = text as NSString
+            // 任意合法光标位置绝不崩溃
+            let pos = r.int(0...ns.length)
+            _ = CodexQuickLookup.match(in: text, selection: NSRange(location: pos, length: 0), codex: codex)
+
+            // 光标落在“沈砚”内部：必命中更长的“沈砚”而非“沈”
+            let rLong = ns.range(of: "沈砚")
+            let hit1 = CodexQuickLookup.match(in: text, selection: NSRange(location: rLong.location + 1, length: 0), codex: codex)
+            if hit1?.id != longE.id { return "未按最长名优先命中「沈砚」，实际：\(hit1?.name ?? "nil")" }
+
+            // 选中大小写不同的别名“shenyan”：必命中“沈砚”
+            let rAlias = ns.range(of: "shenyan")
+            let hit2 = CodexQuickLookup.match(in: text, selection: rAlias, codex: codex)
+            if hit2?.id != longE.id { return "别名不分大小写未命中：\(hit2?.name ?? "nil")" }
+
+            // 光标在“黑风城”末尾：必命中“黑风城”
+            let rPlace = ns.range(of: "黑风城")
+            let hit3 = CodexQuickLookup.match(in: text, selection: NSRange(location: NSMaxRange(rPlace), length: 0), codex: codex)
+            if hit3?.id != placeE.id { return "未命中「黑风城」" }
+            return nil
+        }
+    }
+
+    // MARK: I32 全书联动改名原子守恒（正文+设定+互链+大纲+梗概+关系备注同步替换且留快照）
+
+    func testEntityCascadeRenameUpdatesAllSurfacesAndKeepsSnapshots() throws {
+        try Prop.forAll("I32：全书联动改名同步替换正文/设定/大纲/梗概/关系，dryRun 预测精确，每章原文必留历史快照", iterations: 30) { r, _ in
+            let oldName = r.pick(["林远", "黑风城", "玄天宗"])
+            let newName = r.pick(["沈砚", "青州城", "天机阁"])
+            let body1 = "\(oldName)推门而入，所有人都看着\(oldName)。"
+            let body2 = "第二章里只有一次提到\(oldName)。"
+            let (store, f) = try TempBook.store([("第一卷", [("第一章", body1), ("第二章", body2)])])
+            defer { try? FileManager.default.removeItem(at: f) }
+            let c1 = store.allChapters[0].id, v1 = store.manifest.volumes[0].id
+            let e1 = CodexEntry(kind: .character, name: oldName, detail: "关于[[\(oldName)]]的详细设定")
+            let e2 = CodexEntry(kind: .character, name: "顾长风", detail: "与[[\(oldName)]]结仇")
+            store.notes.data.codex = [e1, e2]
+            store.notes.data.outline = "总纲主线围绕\(oldName)展开"
+            store.notes.data.volumeOutlines = [v1: "第一卷讲\(oldName)崛起"]
+            store.notes.data.synopses[c1] = "本章\(oldName)登场"
+            _ = store.notes.addRelation(from: e1.id, to: e2.id, label: "死敌", note: "\(oldName)曾救过对方")
+
+            let preview = store.renameEntity(from: oldName, to: newName, dryRun: true)
+            let applied = store.renameEntity(from: oldName, to: newName, dryRun: false)
+            store.drainIO()
+
+            if preview != applied { return "dryRun 预测 \(preview) ≠ 实际执行 \(applied)" }
+            if applied.bodyHits != 3 { return "正文替换次数应为 3，实际 \(applied.bodyHits)" }
+            if applied.codexHits != 3 { return "设定库替换次数应为 3，实际 \(applied.codexHits)" }
+            if applied.noteHits != 3 { return "大纲/梗概替换次数应为 3，实际 \(applied.noteHits)" }
+            if applied.relationHits != 1 { return "关系备注替换次数应为 1，实际 \(applied.relationHits)" }
+
+            if store.readChapter(c1).contains(oldName) || !store.readChapter(c1).contains(newName) { return "第一章正文未替换干净" }
+            if store.notes.data.outline.contains(oldName) || !store.notes.data.outline.contains(newName) { return "总纲未替换" }
+            if store.notes.data.codex[0].name != newName || !store.notes.data.codex[1].detail.contains("[[\(newName)]]") { return "设定库/互链未替换" }
+            if !(store.notes.data.relations?.first?.note?.contains(newName) ?? false) { return "关系备注未替换" }
+
+            // 原文必进历史快照，且字数缓存精确
+            let snaps = store.snapshots(c1).compactMap { try? String(contentsOf: $0.url, encoding: .utf8) }
+            if !snaps.contains(body1) { return "联动改名前原文未进历史快照" }
+            let expWords = WordCounter.count(store.readChapter(c1)) + WordCounter.count(store.readChapter(store.allChapters[1].id))
+            return diff(store.stats.total, expWords, "改名后全书总字数")
+        }
+    }
+
+    // MARK: I33 防吃书逻辑体检（已故/退场再出场 + 超过 30 章未收伏笔）
+
+    func testContinuityAndForgottenForeshadowChecks() {
+        Prop.forAll("I33：已故/退场角色在其退场事件后的章节出现 ≥2 次必告警并精确定位；活跃角色与已回收伏笔永不误报", iterations: 60) { r, _ in
+            let chCount = r.int(35...45)
+            let chapters = (0..<chCount).map { ChapterMeta(title: "第\($0 + 1)章") }
+            var texts = Array(repeating: String(repeating: "夜色如墨，风吹檐铃。", count: 120), count: chCount)
+
+            var dead = CodexEntry(kind: .character, name: "谢无锋", status: .deceased)
+            dead.events = [CodexEvent(chapterID: chapters[5].id, note: "战死")]
+            let alive = CodexEntry(kind: .character, name: "沈砚", status: .active)
+            let openF = CodexEntry(kind: .foreshadow, name: "断玉佩", resolved: false, plantedChapter: chapters[0].id)
+            let closedF = CodexEntry(kind: .foreshadow, name: "旧信封", resolved: true, plantedChapter: chapters[0].id, resolvedChapter: chapters[10].id)
+
+            // 退场前（第 2 章）出现不应报；退场后（第 20 章）出现 ≥2 次必报
+            texts[2] += "谢无锋拔剑，谢无锋转身。"
+            texts[20] += "谢无锋大步走进客栈，谢无锋冷笑一声。沈砚看向沈砚。"
+
+            let issues = BookCheck.runSnapshot(chapters: chapters, texts: texts, codex: [dead, alive, openF, closedF], sensitiveWords: [], minWords: 100)
+            let cont = issues.filter { $0.kind == .continuity }
+            if cont.contains(where: { $0.detail.contains("沈砚") }) { return "活跃角色被误报为人物状态冲突" }
+            if cont.contains(where: { $0.chapterID == chapters[2].id }) { return "角色退场事件之前的章节被误报" }
+            guard let hit = cont.first(where: { $0.chapterID == chapters[20].id && $0.detail.contains("谢无锋") }), let range = hit.range else {
+                return "退场后再次高频出场未被检出"
+            }
+            if (texts[20] as NSString).substring(with: range) != "谢无锋" { return "冲突定位 range 不精确" }
+
+            let forgotten = issues.filter { $0.kind == .forgottenForeshadow }
+            if !forgotten.contains(where: { $0.detail.contains("断玉佩") }) { return "超过 30 章未收伏笔未被检出" }
+            if forgotten.contains(where: { $0.detail.contains("旧信封") }) { return "已回收伏笔被误报" }
+            return nil
+        }
+    }
+
+    // MARK: I34 灵感碎片箱增删改置顶持久化与旧版 notes.json 兼容性
+
+    func testStoryScrapsPersistenceAndBackwardCompatibility() throws {
+        try Prop.forAll("I34：灵感碎片箱增删改/置顶排序正确、重开原样恢复，且缺 scraps 字段的旧 notes.json 正常解码", iterations: 40) { r, _ in
+            let dir = TempBook.folder()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent("notes.json")
+
+            // 1. 旧版不含 scraps 字段的 JSON 必须无损解码（Swift Codable 将 [UUID: String] 编为数组 []）
+            try Data("{\"outline\":\"旧总纲\",\"synopses\":[],\"codex\":[]}".utf8).write(to: url)
+            let notes = NotesStore(url: url)
+            if notes.data.outline != "旧总纲" || !notes.scraps.isEmpty { return "旧版 notes.json 解码失败" }
+
+            // 2. 空白内容被拒，有效灵感添加/置顶/标记已用/删改后持久化一致
+            if notes.addScrap(title: "空", body: "   \n ") != nil { return "空白灵感不应写入" }
+            let s1 = notes.addScrap(title: "金句", body: "剑出鞘时，风都停了。")!
+            var s2 = notes.addScrap(title: "废稿", body: "备用结局：" + Gen.line(&r, maxLen: 20, exotic: 0))!
+            s2.pinned = true; s2.used = true; notes.updateScrap(s2)
+            if notes.scraps.first?.id != s2.id { return "置顶灵感未排在第一位" }
+
+            notes.saveNow()
+            let reopened = NotesStore(url: url)
+            if reopened.scraps.count != 2 || reopened.scraps.first?.id != s2.id || reopened.scraps.first?.used != true {
+                return "重开后灵感箱数据不一致"
+            }
+            reopened.deleteScrap(s1.id); reopened.deleteScrap(s2.id)
+            return reopened.scraps.isEmpty && reopened.data.scraps == nil ? nil : "清空灵感箱后 scraps 应归 nil"
+        }
     }
 }

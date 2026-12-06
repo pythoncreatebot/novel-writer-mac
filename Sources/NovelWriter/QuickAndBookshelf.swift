@@ -256,53 +256,268 @@ struct BookshelfSheet: View {
     }
 }
 
-// MARK: - 欢迎页与示例书
+// MARK: - 交互式功能上手指南、故事板卡片墙与全书联动改名
 
 struct WelcomeSheet: View {
     @ObservedObject var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showShortcuts = false
+
     private let shortcuts: [(String, String)] = [
-        ("⌘N", "新建章节"), ("⇧⌘N", "新建卷"), ("⌘P", "快速跳转（章/设定/书）"), ("⌘J", "跳到最新一章"),
-        ("⌥⌘↑ / ↓", "上一章 / 下一章"), ("⇧⌘F", "全书搜索替换"), ("⌥⌘\\", "参考章节分屏对照"), ("⌥⌘R", "从光标处朗读校对"),
-        ("⌥⌘G", "人物与势力关系图"), ("⌃⌘1–4", "资料栏：设定/大纲/关系图/统计"), ("⇧⌘↩", "专注模式"), ("⌥⌘T", "打字机滚动"),
-        ("⌥⌘0", "显示/隐藏资料栏"), ("⌥⌘Y", "本章历史版本"), ("⌥⌘K", "在光标处拆分本章"), ("⇧⌘I", "导入书稿"),
-        ("⇧⌘E", "导出"), ("⌥⇧⌘C", "复制本章（网文格式）"), ("⌥⌘L", "排版整理"), ("⌥⌘B", "书稿体检"), ("⌘,", "设置"),
+        ("⌘N / ⇧⌘N", "新建章节 / 新建卷"), ("⌥⌘D", "查光标处设定浮窗"), ("⌥⌘M", "卷级故事板卡片墙"),
+        ("⌥⌘G", "人物与势力关系图"), ("⌘P", "快速跳章/查设定/换书"), ("⇧⌘F", "全书搜索替换"),
+        ("⌥⌘\\", "左右对照前文分屏"), ("⌥⌘B", "防吃书书稿体检"), ("⌥⌘L", "一键规范标点空行"),
+        ("⌥⌘Y", "本章历史版本对比"), ("⌥⌘K", "在光标处拆分本章"), ("⇧⌘↩", "全屏专注模式"),
+        ("⌥⌘R", "语音朗读校对"), ("⌥⌘0", "显示/隐藏右侧资料栏"), ("⇧⌘E", "导出 TXT/Word/PDF/EPUB"),
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("欢迎使用小说写作").font(.title2.bold())
-                    Text("书稿自动保存在“文稿/小说写作”里，一章一个文件，并定时备份到 iCloud 云盘。").font(.callout).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("一眼看懂 power 的核心功能").font(.title2.bold())
+                    Text("左栏管目录 · 中间专注写 · 右栏防吃书。点击下方任意卡片可以直接打开对应功能。").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("导入书稿…") { dismiss(); DispatchQueue.main.async { app.activeSheet = .importBook } }.controlSize(.small)
+                Button("看示例书") { dismiss(); DispatchQueue.main.async { app.openSampleBook() } }.controlSize(.small)
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                guideCard("text.magnifyingglass", "正文速查设定卡", "⌥⌘D",
+                          "写到老人物/地名忘设定？光标停在名字上按 ⌥⌘D 或右键，立刻浮出状态、演变和关系，不切界面不打断思路。") {
+                    dismiss(); DispatchQueue.main.async { app.lookupCodexAtCaret() }
+                }
+                guideCard("point.3.connected.trianglepath.dotted", "人物 & 势力关系图", "⌥⌘G",
+                          "思维导图式画清师徒、死敌、结盟、暗线；开“仅看本章相关”时，写到谁自动亮出谁的关系网。") {
+                    dismiss(); DispatchQueue.main.async { app.activeSheet = .relationGraph }
+                }
+                guideCard("rectangle.grid.2x2", "卷级故事板（卡片大纲）", "⌥⌘M",
+                          "一屏卡片墙纵览整卷每章的时间、地点、视角人物、梗概和伏笔埋收，直接调顺序把控高潮节奏。") {
+                    dismiss(); DispatchQueue.main.async { app.activeSheet = .storyBoard }
+                }
+                guideCard("tray.full", "设定库 · 大纲 · 灵感箱", "⌥⌘0",
+                          "右侧资料栏：自动识别正文人物、追踪伏笔、记三层大纲；“灵感箱”随时存金句/废稿并一键插回正文。") {
+                    UserDefaults.standard.set(true, forKey: Pref.showInspector); dismiss()
+                }
+                guideCard("checkmark.shield", "防吃书体检 & 联动改名", "⌥⌘B",
+                          "一键查已故角色复活、超过 30 章未收伏笔、人名错字、口头禅；联动改名同步更新正文、设定和大纲。") {
+                    dismiss(); DispatchQueue.main.async { app.activeSheet = .bookCheck }
+                }
+                guideCard("doc.on.doc", "对照分屏 · 冲刺 · 导出", "⇧⌘E",
+                          "支持左右对照前文（⌥⌘\\）、每 10 分钟历史版本、码字冲刺倒计时，及一键导出网文 TXT/Word/PDF/EPUB。") {
+                    dismiss(); DispatchQueue.main.async { app.activeSheet = .export }
                 }
             }
-            HStack(spacing: 12) {
-                choice("square.and.arrow.down", "导入已有书稿", "TXT、Word、RTF 或分章文件夹，自动分章") { dismiss(); DispatchQueue.main.async { app.activeSheet = .importBook } }
-                choice("book", "看看示例书", "讲功能的小书，边看边试，随时可删") { dismiss(); DispatchQueue.main.async { app.openSampleBook() } }
-                choice("square.and.pencil", "直接开始写", "从“第一章”开始，章节列表在左边") { dismiss() }
-            }
-            Divider(); Text("常用快捷键").font(.headline)
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 6) {
-                ForEach(shortcuts, id: \.1) { s in HStack(spacing: 8) { Text(s.0).font(.callout.monospaced()).frame(width: 90, alignment: .leading); Text(s.1).font(.callout) } }
-            }
+
+            DisclosureGroup("常用快捷键速查（共 \(shortcuts.count) 组）", isExpanded: $showShortcuts) {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 5) {
+                    ForEach(shortcuts, id: \.1) { s in
+                        HStack(spacing: 8) {
+                            Text(s.0).font(.caption.monospaced()).foregroundStyle(Color.accentColor).frame(width: 82, alignment: .leading)
+                            Text(s.1).font(.caption)
+                        }
+                    }
+                }.padding(.top, 4)
+            }.font(.callout.weight(.medium))
+
             HStack {
-                Text("可从“帮助 → 欢迎与快捷键”再次打开。").font(.caption).foregroundStyle(.secondary)
-                Spacer(); Button("开始") { dismiss() }.keyboardShortcut(.defaultAction)
+                Text("随时可以从顶部「工具 → 功能上手指南」或菜单栏「帮助」再次打开。").font(.caption).foregroundStyle(.secondary)
+                Spacer(); Button("开始写作") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: 620)
+        }.padding(22).frame(width: 680)
     }
 
-    private func choice(_ icon: String, _ title: String, _ detail: String, action: @escaping () -> Void) -> some View {
+    private func guideCard(_ icon: String, _ title: String, _ key: String, _ detail: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: icon).font(.title2).foregroundStyle(Color.accentColor)
-                Text(title).font(.headline); Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }.padding(12).frame(maxWidth: .infinity, minHeight: 105, alignment: .topLeading)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10)).contentShape(RoundedRectangle(cornerRadius: 10))
-        }.buttonStyle(.plain).accessibilityLabel(title + "。" + detail)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon).foregroundStyle(Color.accentColor)
+                    Text(title).font(.callout.weight(.semibold))
+                    Spacer()
+                    Text(key).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 1).background(Color.primary.opacity(0.06), in: Capsule())
+                }
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(11).frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain)
+    }
+}
+
+/// 卷级故事板（卡片大纲墙，⌥⌘M）：一屏看全卷节奏、时间地点视角、梗概与伏笔，可直接编辑梗概与调章序
+struct StoryBoardSheet: View {
+    @ObservedObject var store: BookStore
+    @ObservedObject var notes: NotesStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var volumeFilter: UUID? = nil
+    @State private var statusFilter: ChapterStatus? = nil
+    @State private var query = ""
+
+    private func statusColor(_ s: ChapterStatus) -> Color { switch s { case .draft: .secondary; case .revise: .orange; case .buffered: .blue; case .published: .green } }
+
+    var body: some View {
+        let grouped = ForeshadowGrouping.build(from: notes.data.codex)
+        let vols = store.manifest.volumes.filter { volumeFilter == nil || volumeFilter == $0.id }
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("故事板 · 章节卡片墙").font(.headline)
+                    Text("一屏总览每章的时间、地点、视角、梗概与伏笔；点卡片跳去写作，点左右箭头调整章序。").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                TextField("搜章名/梗概/视角", text: $query).textFieldStyle(.roundedBorder).frame(width: 170)
+                Picker("卷", selection: $volumeFilter) {
+                    Text("全部卷").tag(UUID?.none)
+                    ForEach(store.manifest.volumes) { Text($0.title).tag(UUID?.some($0.id)) }
+                }.labelsHidden().frame(width: 120)
+                Picker("状态", selection: $statusFilter) {
+                    Text("全部状态").tag(ChapterStatus?.none)
+                    ForEach(ChapterStatus.allCases) { Text($0.label).tag(ChapterStatus?.some($0)) }
+                }.labelsHidden().frame(width: 96)
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            }.padding(.horizontal, 16).padding(.vertical, 12)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    ForEach(vols) { v in
+                        let chs = v.chapters.filter { ch in
+                            let st = ch.status ?? .draft
+                            let okStatus = statusFilter == nil || statusFilter == st
+                            let syn = notes.data.synopses[ch.id] ?? ""
+                            let okQuery = query.isEmpty || ch.title.localizedCaseInsensitiveContains(query) || syn.localizedCaseInsensitiveContains(query)
+                                || (ch.pov ?? "").localizedCaseInsensitiveContains(query) || (ch.storyPlace ?? "").localizedCaseInsensitiveContains(query)
+                            return okStatus && okQuery
+                        }
+                        if !chs.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(v.title).font(.headline)
+                                    Text("\(chs.count) 章").font(.caption).foregroundStyle(.secondary)
+                                    if let vo = notes.data.volumeOutlines?[v.id], !vo.isEmpty {
+                                        Text("· " + vo.replacingOccurrences(of: "\n", with: " ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Button("+ 在此卷新章") { let id = store.addChapter(inVolume: v.id); store.renamingID = nil; store.selectedChapterID = id }.controlSize(.small)
+                                }
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 280), spacing: 12)], spacing: 12) {
+                                    ForEach(Array(chs.enumerated()), id: \.element.id) { idx, ch in
+                                        chapterCard(ch, in: v, index: idx, total: chs.count, grouped: grouped)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.padding(16)
+            }
+        }.frame(minWidth: 940, minHeight: 620)
+    }
+
+    private func chapterCard(_ ch: ChapterMeta, in vol: Volume, index: Int, total: Int, grouped: ForeshadowGrouping) -> some View {
+        let st = ch.status ?? .draft, words = store.stats.counts[ch.id] ?? 0
+        let isCur = store.selectedChapterID == ch.id
+        let planted = grouped.planted[ch.id] ?? [], prog = grouped.progressed[ch.id] ?? [], res = grouped.resolved[ch.id] ?? []
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Circle().fill(statusColor(st)).frame(width: 7, height: 7)
+                Text(ch.title).font(.callout.weight(.semibold)).lineLimit(1)
+                Spacer()
+                Text("\(words)字").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            let meta = [ch.storyTime, ch.storyPlace, ch.pov.map { "视角:\($0)" }].compactMap { $0 }.filter { !$0.isEmpty }
+            if !meta.isEmpty {
+                Text(meta.joined(separator: " · ")).font(.caption2).foregroundStyle(Color.accentColor).lineLimit(1)
+            }
+            TextField("点此写本章一句梗概…", text: notes.synopsisBinding(ch.id), axis: .vertical)
+                .textFieldStyle(.plain).font(.caption).foregroundStyle(.secondary).lineLimit(2...4)
+            if !planted.isEmpty || !prog.isEmpty || !res.isEmpty {
+                HStack(spacing: 4) {
+                    if !planted.isEmpty { Text("埋\(planted.count)").font(.caption2).padding(.horizontal, 5).padding(.vertical, 1).background(Color.orange.opacity(0.18), in: Capsule()) }
+                    if !prog.isEmpty { Text("推\(prog.count)").font(.caption2).padding(.horizontal, 5).padding(.vertical, 1).background(Color.blue.opacity(0.18), in: Capsule()) }
+                    if !res.isEmpty { Text("收\(res.count)").font(.caption2).padding(.horizontal, 5).padding(.vertical, 1).background(Color.green.opacity(0.18), in: Capsule()) }
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                Menu(st.label) {
+                    ForEach(ChapterStatus.allCases) { s in Button(s.label) { store.setStatus(ch.id, s) } }
+                }.menuStyle(.borderlessButton).fixedSize().font(.caption2)
+                Spacer()
+                if query.isEmpty && statusFilter == nil {
+                    Button { store.insertChapter(ch.id, intoVolume: vol.id, at: max(0, index - 1)) } label: { Image(systemName: "chevron.left") }
+                        .buttonStyle(.borderless).font(.caption2).disabled(index == 0).help("向前移一章")
+                    Button { store.insertChapter(ch.id, intoVolume: vol.id, at: min(vol.chapters.count, index + 2)) } label: { Image(systemName: "chevron.right") }
+                        .buttonStyle(.borderless).font(.caption2).disabled(index + 1 >= total).help("向后移一章")
+                }
+                Button("去写") { store.selectedChapterID = ch.id; dismiss() }.controlSize(.mini)
+            }
+        }
+        .padding(10).frame(minHeight: 142, alignment: .topLeading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isCur ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: isCur ? 1.8 : 1))
+    }
+}
+
+/// 全书联动改名弹窗（正文 + 设定库 + [[互链]] + 大纲/梗概 + 关系备注同步替换）
+struct EntityRenameSheet: View {
+    @ObservedObject var store: BookStore
+    var initialOld: String = ""
+    @Environment(\.dismiss) private var dismiss
+    @State private var oldName = ""
+    @State private var newName = ""
+    @State private var preview = BookStore.EntityRenameReport()
+    @State private var resultText = ""
+
+    private var quickPicks: [String] { store.notes.data.codex.map(\.name).filter { !$0.isEmpty }.prefix(12).map { $0 } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("全书联动改名").font(.headline)
+            Text("一次性把人物、势力、地点或功法名在「全部正文 + 设定库 + [[互链]] + 大纲/梗概 + 关系备注」里同步替换，修改前每章自动留历史版本。").font(.callout).foregroundStyle(.secondary)
+            if !quickPicks.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("快捷选：").font(.caption).foregroundStyle(.secondary)
+                        ForEach(quickPicks, id: \.self) { name in
+                            Button(name) { oldName = name; updatePreview() }.controlSize(.small)
+                        }
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("原名字（如：林远）", text: $oldName).textFieldStyle(.roundedBorder).onChange(of: oldName) { _ in updatePreview() }
+                Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                TextField("改成新名字（如：沈砚）", text: $newName).textFieldStyle(.roundedBorder)
+            }
+            if !oldName.trimmingCharacters(in: .whitespaces).isEmpty {
+                HStack(spacing: 12) {
+                    Label("正文 \(preview.bodyHits) 处", systemImage: "doc.text")
+                    Label("设定库 \(preview.codexHits) 处", systemImage: "person.2")
+                    Label("大纲/梗概 \(preview.noteHits) 处", systemImage: "list.bullet")
+                    Label("关系备注 \(preview.relationHits) 处", systemImage: "point.3.connected.trianglepath.dotted")
+                }.font(.caption).foregroundStyle(preview.total > 0 ? Color.accentColor : Color.secondary)
+            }
+            if !resultText.isEmpty { Text(resultText).font(.callout).foregroundStyle(.green) }
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("全部同步改名") {
+                    let rep = store.renameEntity(from: oldName, to: newName, dryRun: false)
+                    resultText = "已完成！共更新 \(rep.total) 处（正文 \(rep.bodyHits) · 设定 \(rep.codexHits) · 大纲 \(rep.noteHits) · 关系 \(rep.relationHits)）。"
+                    oldName = newName; updatePreview()
+                }.keyboardShortcut(.defaultAction).disabled(oldName.trimmingCharacters(in: .whitespaces).isEmpty || newName.trimmingCharacters(in: .whitespaces).isEmpty || oldName == newName || preview.total == 0)
+            }
+        }
+        .padding(20).frame(width: 540)
+        .onAppear { if !initialOld.isEmpty { oldName = initialOld; updatePreview() } }
+    }
+
+    private func updatePreview() {
+        preview = store.renameEntity(from: oldName, to: newName.isEmpty ? oldName + "_tmp" : newName, dryRun: true)
     }
 }
 

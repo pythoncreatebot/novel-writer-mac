@@ -142,6 +142,7 @@ struct RelationInspectorPanel: View {
     @State private var onlyChapter = true
     @State private var selectedNodeID: UUID?
     @State private var showAddRelation = false
+    @State private var showQuickAddNode: CodexKind? = nil
     @State private var chapterText = ""
 
     private var subgraph: GraphSubgraph {
@@ -164,8 +165,15 @@ struct RelationInspectorPanel: View {
             if g.nodes.isEmpty {
                 VStack(spacing: 10) {
                     Spacer(); Image(systemName: "point.3.connected.trianglepath.dotted").font(.largeTitle).foregroundStyle(.tertiary)
-                    Text(onlyChapter ? "本章正文里还没有出现设定库中的人物或势力" : "还没有人物或势力条目").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    HStack(spacing: 8) { if onlyChapter { Button("查看全书关系图") { onlyChapter = false }.controlSize(.small) }; Button("打开大画布", action: onExpand).controlSize(.small) }
+                    Text(onlyChapter ? "本章正文里还没有出现已建的人物或势力" : "人物与势力关系图还是空的").font(.callout.weight(.medium)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text("两步上手：① 先建人物/势力 → ② 点右上角 + 连线（师徒/死敌/结盟），写正文时会自动亮出本章出场人物的关系网。")
+                        .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+                    HStack(spacing: 6) {
+                        Button("+ 人物") { showQuickAddNode = .character }.controlSize(.small)
+                        Button("+ 势力") { showQuickAddNode = .faction }.controlSize(.small)
+                        if onlyChapter { Button("看全书") { onlyChapter = false }.controlSize(.small) }
+                        Button("大画布", action: onExpand).controlSize(.small)
+                    }
                     Spacer()
                 }.padding(16)
             } else {
@@ -180,6 +188,12 @@ struct RelationInspectorPanel: View {
         .onReceive(store.$reloadToken.dropFirst()) { _ in DispatchQueue.main.async { refreshChapterText() } }
         .onReceive(store.stats.$lastSaved.dropFirst()) { _ in DispatchQueue.main.async { refreshChapterText() } }
         .sheet(isPresented: $showAddRelation) { RelationEditorSheet(store: store, notes: notes, initialFromID: selectedNodeID) }
+        .sheet(item: $showQuickAddNode) { kind in
+            NameSheet(title: "新建\(kind.label)", placeholder: "\(kind.label)名称", initial: "", action: "创建") { name in
+                let e = CodexEntry(kind: kind, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+                notes.data.codex.append(e); notes.scheduleSave(); onlyChapter = false; selectedNodeID = e.id
+            }
+        }
     }
 
     private func refreshChapterText(_ id: UUID?? = nil) {
@@ -206,7 +220,7 @@ struct RelationInspectorPanel: View {
                                 Text("\(byID[e.fromID]?.name ?? "?") \(e.directed ? "→" : "↔") \(byID[e.toID]?.name ?? "?")").font(.caption).lineLimit(1)
                                 Text(e.label).font(.caption2).foregroundStyle(e.tone.color).padding(.horizontal, 4).padding(.vertical, 1).background(e.tone.color.opacity(0.12), in: Capsule())
                                 Spacer()
-                                if e.isImplicit { Button("转正式") { _ = notes.addRelation(from: e.fromID, to: e.toID, label: "关联") }.buttonStyle(.borderless).font(.caption2) }
+                                if e.isImplicit { Button("存为正式") { _ = notes.addRelation(from: e.fromID, to: e.toID, label: "关联") }.buttonStyle(.borderless).font(.caption2) }
                             }
                         }
                     }
@@ -282,7 +296,7 @@ struct RelationGraphSheet: View {
                 if !entry.detail.isEmpty { Text(entry.detail).font(.caption).foregroundStyle(.secondary).lineLimit(4) }
                 HStack(spacing: 6) {
                     Button("加关系") { showAddRelation = true }.controlSize(.small)
-                    Button(focusNodeID == sel ? "看全图" : "一度网") { focusNodeID = focusNodeID == sel ? nil : sel }.controlSize(.small)
+                    Button(focusNodeID == sel ? "看全图" : "只看TA的关系") { focusNodeID = focusNodeID == sel ? nil : sel }.controlSize(.small)
                     Button("开设定卡") { UserDefaults.standard.set(0, forKey: Pref.inspectorTab); UserDefaults.standard.set(true, forKey: Pref.showInspector); notes.revealEntryID = sel; dismiss() }.controlSize(.small)
                 }
                 Divider()
@@ -299,12 +313,12 @@ struct RelationGraphSheet: View {
                             if let rid = e.relationID, let raw = (notes.data.relations ?? []).first(where: { $0.id == rid }) {
                                 Button("编辑") { editingRelation = raw }.buttonStyle(.borderless).font(.caption2)
                                 Button("删", role: .destructive) { notes.removeRelation(rid) }.buttonStyle(.borderless).font(.caption2)
-                            } else if e.isImplicit { Button("转正式") { _ = notes.addRelation(from: e.fromID, to: e.toID, label: "关联") }.buttonStyle(.borderless).font(.caption2) }
+                            } else if e.isImplicit { Button("存为正式") { _ = notes.addRelation(from: e.fromID, to: e.toID, label: "关联") }.buttonStyle(.borderless).font(.caption2) }
                         }
                     }.padding(.vertical, 2)
                 }.listStyle(.plain)
             } else {
-                Text("拖拽节点自由摆位（自动保存）；双指捏合缩放。\n单击聚焦一度网，双击跳到设定卡。").font(.callout).foregroundStyle(.secondary)
+                Text("拖拽节点自由摆位（自动保存）；触控板双指捏合缩放。\n单击只看该节点的关系连线，双击打开详细设定卡。").font(.callout).foregroundStyle(.secondary)
                 Spacer(); Text("共 \(g.nodes.count) 个节点 · \(g.edges.count) 条关系").font(.caption).foregroundStyle(.secondary)
             }
         }.padding(12).background(.background)

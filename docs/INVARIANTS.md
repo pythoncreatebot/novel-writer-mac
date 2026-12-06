@@ -89,6 +89,10 @@ PROPERTY_SEED=12345 swift test --filter BugPropertyTests     # 换一批随机�
 | I28 | O(F) `ForeshadowGrouping.build` 与逐章线性 `.filter` 在埋下/推进/回收三列表上顺序与元素完全等价 | 随机 ✅ |
 | I29 | 纯 UTF-8 `memmem` + `utf16Length` + `utf8Context` 在含 4 字节 Emoji 代理对与起止边界的文本上与正则参考完全等价 | 论证 + 随机 ✅ |
 | I30 | 互斥弹窗状态 `ActiveSheet` 标识唯一（任意时刻至多 1 个主弹窗）；`FormatControls` 实际拟合宽度 ≤ `panelWidth` | 穷举 + 几何断言 ✅ |
+| I31 | 正文速查设定 `CodexQuickLookup.match` 按最长名优先、别名大小写不敏感，任意边界与 Emoji 代理对位置绝不越界崩溃 | 随机 ✅ |
+| I32 | 全书联动改名 `renameEntity` 同步替换正文、设定库、`[[互链]]`、总纲/卷纲/梗概、关系备注；`dryRun` 精确预估，改前正文必留快照且总字数守恒 | 随机 ✅ |
+| I33 | 防吃书体检：已故/退场角色在其演变事件后的章节出现 ≥2 次必告警并精确定位，活跃角色永不误报；超 30 章未收伏笔必告警、已收伏笔永不误报 | 随机 ✅ |
+| I34 | 灵感碎片箱 `StoryScrap` 置顶排序、增删改持久化完整，且缺 `scraps` 字段的旧版 `notes.json` 100% 向后兼容 | 随机 ✅ |
 | M1–M6 | 书稿状态机（见下） | 模型 ✅ |
 
 ### 状态机模型检查（M1–M6）

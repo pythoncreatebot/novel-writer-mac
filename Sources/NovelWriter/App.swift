@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// 互斥弹窗状态（不变量：任意时刻至多一个主弹窗打开，消除 SwiftUI 多重 .sheet 冲突）
 enum ActiveSheet: String, Identifiable {
-    case search, history, trash, export, newBook, renameBook, importBook, cleanup, renumber, bookCheck, welcome, quickSwitcher, bookshelf, relationGraph
+    case search, history, trash, export, newBook, renameBook, importBook, cleanup, renumber, bookCheck, welcome, quickSwitcher, bookshelf, relationGraph, storyBoard, renameEntity
     var id: String { rawValue }
 }
 
@@ -119,6 +119,9 @@ final class AppModel: ObservableObject {
     @Published var books: [URL] = []
     @Published var activeSheet: ActiveSheet? = nil
     @Published var prefilledSearchQuery = ""
+    @Published var prefilledRenameOld = ""
+    @Published var quickLookupEntry: CodexEntry? = nil
+    @Published var toastMessage: String? = nil
     @Published var focusMode = false
     @Published var backupStatus = ""
     var pendingImportURL: URL?
@@ -208,6 +211,45 @@ final class AppModel: ObservableObject {
     func editorCaretLocation() -> Int? { Self.activeTextView?.selectedRange().location }
     func splitCurrentChapterAtCaret() { guard let id = store.selectedChapterID, let loc = editorCaretLocation(), store.splitChapter(id, at: loc) != nil else { NSSound.beep(); return } }
 
+    func showToast(_ message: String) {
+        toastMessage = message
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if self?.toastMessage == message { self?.toastMessage = nil }
+        }
+    }
+
+    func lookupCodexAtCaret() {
+        guard let id = store.selectedChapterID else { return }
+        store.flushHandler?()
+        let text = store.readChapter(id)
+        let sel = Self.activeTextView?.selectedRange() ?? NSRange(location: 0, length: 0)
+        if let hit = CodexQuickLookup.match(in: text, selection: sel, codex: store.notes.data.codex) {
+            quickLookupEntry = hit
+        } else {
+            showToast("光标附近没有命中已建设定；先选中人名/地名右键加入设定库，或按 ⌘P 搜索。")
+        }
+    }
+
+    func insertIntoEditor(_ text: String) {
+        guard !text.isEmpty else { return }
+        if let tv = Self.activeTextView {
+            tv.window?.makeFirstResponder(tv)
+            tv.insertText(text, replacementRange: tv.selectedRange())
+            showToast("已插入正文光标处")
+        } else if let id = store.selectedChapterID {
+            let cur = store.readChapter(id)
+            store.writeChapter(id, cur.isEmpty ? text : cur + "\n" + text)
+            store.reloadToken += 1
+            showToast("已追加到本章末尾")
+        }
+    }
+
+    func openRenameEntity(initial: String = "") {
+        prefilledRenameOld = initial
+        activeSheet = .renameEntity
+    }
+
     func speakFromCurrentEditor() {
         if speech.isSpeaking { speech.stop(); return }
         guard let id = store.selectedChapterID else { return }; store.flushHandler?()
@@ -266,11 +308,13 @@ struct AppCommands: Commands {
         }
         CommandGroup(after: .textEditing) {
             Button("全书搜索替换…") { app.activeSheet = .search }.keyboardShortcut("f", modifiers: [.command, .shift])
+            Button("全书联动改名（正文+设定+大纲）…") { app.openRenameEntity() }
+            Button("查光标处设定卡") { app.lookupCodexAtCaret() }.keyboardShortcut("d", modifiers: [.command, .option])
             Button("排版整理（标点、空格、空行）…") { app.activeSheet = .cleanup }.keyboardShortcut("l", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .help) {
-            Button("欢迎与快捷键") { app.activeSheet = .welcome }
-            Button("打开示例书（功能说明）") { app.openSampleBook() }
+            Button("功能上手指南与快捷键") { app.activeSheet = .welcome }
+            Button("打开示例书（边看边试）") { app.openSampleBook() }
         }
         CommandMenu("章节") {
             Button("快速跳转（章 / 设定 / 书）…") { app.activeSheet = .quickSwitcher }.keyboardShortcut("p")
@@ -293,6 +337,7 @@ struct AppCommands: Commands {
         CommandGroup(after: .sidebar) {
             Button(app.focusMode ? "退出专注模式" : "专注模式") { app.toggleFocus() }.keyboardShortcut(.return, modifiers: [.command, .shift])
             Button("显示/隐藏资料栏") { UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: Pref.showInspector), forKey: Pref.showInspector) }.keyboardShortcut("0", modifiers: [.command, .option])
+            Button("卷级故事板（卡片大纲）…") { app.activeSheet = .storyBoard }.keyboardShortcut("m", modifiers: [.command, .option])
             Button("人物与势力关系图…") { app.activeSheet = .relationGraph }.keyboardShortcut("g", modifiers: [.command, .option])
             Menu("资料栏") {
                 ForEach(0..<4, id: \.self) { i in
