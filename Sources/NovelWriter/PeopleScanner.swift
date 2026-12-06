@@ -52,12 +52,18 @@ final class PeopleScanner: ObservableObject {
         scanning = true
         let files = store.allChapters.map { (id: $0.id, title: $0.title, url: store.chapterURL($0.id)) }
         let io = store.io
+        let cache = store.textCache
         let index = self.index
         queue.async { [weak self] in
             io.sync {} // 等排队的写盘做完，读到的是最新内容
             let list: [PeopleIndex.Chapter] = files.map { f in
                 (id: f.id, title: f.title, stamp: PeopleIndex.stamp(f.url),
-                 load: { String(decoding: (try? Data(contentsOf: f.url)) ?? Data(), as: UTF8.self) })
+                 load: {
+                    if let cached = cache.get(f.id, url: f.url) { return cached }
+                    let s = String(decoding: (try? Data(contentsOf: f.url)) ?? Data(), as: UTF8.self)
+                    cache.set(f.id, text: s, stamp: FileStamp.of(f.url))
+                    return s
+                })
             }
             let result = index.update(list)
             Task { @MainActor in self?.finish(result) }

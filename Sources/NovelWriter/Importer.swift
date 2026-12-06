@@ -593,32 +593,34 @@ struct ZipReader {
 
     init(_ data: Data) throws {
         self.data = Data(data) // 下标从 0 开始
-        let bytes = [UInt8](self.data)
-        guard bytes.count >= 22 else { throw ZipError.notZip }
-        // 找中央目录结尾记录
-        var eocd = -1
-        var i = bytes.count - 22
-        let stop = max(0, bytes.count - 22 - 65_535)
-        while i >= stop {
-            if bytes[i] == 0x50, bytes[i + 1] == 0x4B, bytes[i + 2] == 0x05, bytes[i + 3] == 0x06 { eocd = i; break }
-            i -= 1
-        }
-        guard eocd >= 0 else { throw ZipError.notZip }
-        let count = Int(Self.u16(bytes, eocd + 10))
-        var p = Int(Self.u32(bytes, eocd + 16))
-        for _ in 0..<count {
-            guard p + 46 <= bytes.count, Self.u32(bytes, p) == 0x02014b50 else { throw ZipError.corrupt }
-            let method = Self.u16(bytes, p + 10)
-            let csize = Int(Self.u32(bytes, p + 20))
-            let size = Int(Self.u32(bytes, p + 24))
-            let nlen = Int(Self.u16(bytes, p + 28))
-            let elen = Int(Self.u16(bytes, p + 30))
-            let clen = Int(Self.u16(bytes, p + 32))
-            let off = Int(Self.u32(bytes, p + 42))
-            guard p + 46 + nlen <= bytes.count else { throw ZipError.corrupt }
-            let name = String(decoding: bytes[(p + 46)..<(p + 46 + nlen)], as: UTF8.self)
-            entries[name] = Entry(name: name, method: method, compressedSize: csize, size: size, localOffset: off)
-            p += 46 + nlen + elen + clen
+        let countTotal = self.data.count
+        guard countTotal >= 22 else { throw ZipError.notZip }
+        try self.data.withUnsafeBytes { rawBuf in
+            let bytes = rawBuf.bindMemory(to: UInt8.self)
+            var eocd = -1
+            var i = countTotal - 22
+            let stop = max(0, countTotal - 22 - 65_535)
+            while i >= stop {
+                if bytes[i] == 0x50, bytes[i + 1] == 0x4B, bytes[i + 2] == 0x05, bytes[i + 3] == 0x06 { eocd = i; break }
+                i -= 1
+            }
+            guard eocd >= 0 else { throw ZipError.notZip }
+            let count = Int(Self.u16(bytes, eocd + 10))
+            var p = Int(Self.u32(bytes, eocd + 16))
+            for _ in 0..<count {
+                guard p + 46 <= countTotal, Self.u32(bytes, p) == 0x02014b50 else { throw ZipError.corrupt }
+                let method = Self.u16(bytes, p + 10)
+                let csize = Int(Self.u32(bytes, p + 20))
+                let size = Int(Self.u32(bytes, p + 24))
+                let nlen = Int(Self.u16(bytes, p + 28))
+                let elen = Int(Self.u16(bytes, p + 30))
+                let clen = Int(Self.u16(bytes, p + 32))
+                let off = Int(Self.u32(bytes, p + 42))
+                guard p + 46 + nlen <= countTotal else { throw ZipError.corrupt }
+                let name = String(decoding: UnsafeBufferPointer(rebasing: bytes[(p + 46)..<(p + 46 + nlen)]), as: UTF8.self)
+                entries[name] = Entry(name: name, method: method, compressedSize: csize, size: size, localOffset: off)
+                p += 46 + nlen + elen + clen
+            }
         }
     }
 
@@ -653,8 +655,8 @@ struct ZipReader {
         return out
     }
 
-    private static func u16(_ b: [UInt8], _ i: Int) -> UInt16 { UInt16(b[i]) | UInt16(b[i + 1]) << 8 }
-    private static func u32(_ b: [UInt8], _ i: Int) -> UInt32 {
+    private static func u16(_ b: UnsafeBufferPointer<UInt8>, _ i: Int) -> UInt16 { UInt16(b[i]) | UInt16(b[i + 1]) << 8 }
+    private static func u32(_ b: UnsafeBufferPointer<UInt8>, _ i: Int) -> UInt32 {
         UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
     }
 }

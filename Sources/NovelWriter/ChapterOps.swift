@@ -15,7 +15,7 @@ extension BookStore {
         snapshot(next.id, b)
         // 下一章的标题保留成正文里的一行，免得丢信息
         let merged = [a, next.title, b].filter { !$0.isEmpty }.joined(separator: "\n")
-        try? Data(merged.utf8).write(to: chapterURL(id), options: .atomic)
+        writeChapterDirect(id, merged)
         stats.setCount(id, WordCounter.count(merged), countTowardToday: false)
         if notes.data.synopses[next.id] != nil, notes.data.synopses[id] == nil {
             notes.data.synopses[id] = notes.data.synopses[next.id]
@@ -51,8 +51,8 @@ extension BookStore {
             tail = String(tail.dropFirst(firstLine.count)).trimmingCharacters(in: .newlines)
         }
         let ch = ChapterMeta(title: title)
-        try? Data(head.utf8).write(to: chapterURL(id), options: .atomic)
-        try? Data(tail.utf8).write(to: chapterURL(ch.id), options: .atomic)
+        writeChapterDirect(id, head)
+        writeChapterDirect(ch.id, tail)
         stats.setCount(id, WordCounter.count(head), countTowardToday: false)
         stats.setCount(ch.id, WordCounter.count(tail), countTowardToday: false)
         stats.persist()
@@ -67,18 +67,7 @@ extension BookStore {
 }
 
 extension AppModel {
-    /// 当前窗口里正文编辑器的光标位置
-    func editorCaretLocation() -> Int? {
-        func find(_ v: NSView) -> NovelTextView? {
-            if let tv = v as? NovelTextView { return tv }
-            for s in v.subviews { if let tv = find(s) { return tv } }
-            return nil
-        }
-        for w in NSApp.windows where w.isVisible {
-            if let content = w.contentView, let tv = find(content) { return tv.selectedRange().location }
-        }
-        return nil
-    }
+    func editorCaretLocation() -> Int? { Self.activeTextView?.selectedRange().location }
 
     func splitCurrentChapterAtCaret() {
         guard let id = store.selectedChapterID, let loc = editorCaretLocation() else { NSSound.beep(); return }
@@ -95,7 +84,7 @@ extension BookStore {
         var new: String
     }
 
-    private static let numberedTitle = try! NSRegularExpression(
+    nonisolated private static let numberedTitle = try! NSRegularExpression(
         pattern: "^第([0-9０-９零〇一二两三四五六七八九十百千万]+)章(.*)$")
 
     /// 把“第X章”按全书顺序重新编号（跨卷连续）；保留章名后半部分，阿拉伯/中文数字沿用原来的写法。
@@ -117,7 +106,7 @@ extension BookStore {
 
     /// “第X章”里的数字和写法
     enum NumberStyle { case chinese, arabic, fullWidth }
-    static func chapterNumber(_ title: String) -> (Int, NumberStyle)? {
+    nonisolated static func chapterNumber(_ title: String) -> (Int, NumberStyle)? {
         let ns = title as NSString
         guard let m = numberedTitle.firstMatch(in: title, range: NSRange(location: 0, length: ns.length)) else { return nil }
         let num = ns.substring(with: m.range(at: 1))

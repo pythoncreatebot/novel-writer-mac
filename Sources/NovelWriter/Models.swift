@@ -2,9 +2,36 @@ import Foundation
 
 // MARK: - 书稿结构（book.json）
 
+enum ChapterStatus: String, Codable, CaseIterable, Identifiable, Hashable {
+    case draft, revise, buffered, published
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .draft: return "草稿"
+        case .revise: return "待修"
+        case .buffered: return "存稿"
+        case .published: return "已发"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .draft: return "pencil.circle"
+        case .revise: return "exclamationmark.circle"
+        case .buffered: return "tray.full"
+        case .published: return "checkmark.circle.fill"
+        }
+    }
+}
+
 struct ChapterMeta: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
     var title: String
+    /// 章节进度：草稿 / 待修 / 存稿 / 已发（可选，兼容旧 book.json）
+    var status: ChapterStatus? = nil
+    /// 故事内时间、地点、视角人物（POV）（可选，长篇防吃书用）
+    var storyTime: String? = nil
+    var storyPlace: String? = nil
+    var pov: String? = nil
 }
 
 struct Volume: Codable, Identifiable, Hashable {
@@ -20,6 +47,12 @@ struct BookManifest: Codable {
     var formatVersion: Int = 1
     /// 作者署名（导出 EPUB/DOCX 元数据、TXT 开头用）
     var author: String? = nil
+    /// 书稿简介（书架展示与导出用）
+    var synopsis: String? = nil
+    /// 自定义封面文件名（存于书稿文件夹内，如 cover.png）
+    var coverImage: String? = nil
+    /// 归档标记（书架默认折叠已归档旧书）
+    var archived: Bool? = nil
 }
 
 // MARK: - 设定库与大纲（notes.json）
@@ -45,6 +78,25 @@ enum CodexKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum CodexStatus: String, Codable, CaseIterable, Identifiable, Hashable {
+    case active, inactive, deceased
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .active: return "活跃"
+        case .inactive: return "退场"
+        case .deceased: return "已故/损毁"
+        }
+    }
+}
+
+/// 设定/角色在某一章发生的阶段演变（如突破、断臂、叛变、改名）
+struct CodexEvent: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var chapterID: UUID? = nil
+    var note: String
+}
+
 struct CodexEntry: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
     var kind: CodexKind
@@ -52,20 +104,46 @@ struct CodexEntry: Codable, Identifiable, Hashable {
     var detail: String = ""
     /// 别名、外号、简称（逗号或空格分隔）；可选，旧数据没有这个字段也能读
     var aliases: String? = nil
+    /// 分组/标签（如 主角团、反派、第一卷、势力）；可选
+    var tags: [String]? = nil
+    /// 角色/物品当前状态（活跃 / 退场 / 已故）；可选
+    var status: CodexStatus? = nil
+    /// 按章节记录的演变时间线；可选
+    var events: [CodexEvent]? = nil
     /// 伏笔：是否已回收
     var resolved: Bool = false
     /// 伏笔：埋下的章节
     var plantedChapter: UUID? = nil
+    /// 伏笔：中间推进/露角章节；可选
+    var progressChapters: [UUID]? = nil
     /// 伏笔：回收的章节
     var resolvedChapter: UUID? = nil
 }
 
 struct BookNotes: Codable {
     var outline: String = ""
+    /// 分卷大纲：volumeID -> 本卷大纲（可选，兼容旧 notes.json）
+    var volumeOutlines: [UUID: String]? = nil
     var synopses: [UUID: String] = [:]
     var codex: [CodexEntry] = []
     /// 自动识别人物时点了“忽略”的名字；可选，旧数据没有这个字段也能读
     var ignoredNames: [String]? = nil
+    /// 自定义敏感词/自查词表；可选
+    var customSensitiveWords: [String]? = nil
+}
+
+// MARK: - 书稿本地界面状态（state.json：阅读位置、卷折叠、锁定里程碑）
+
+struct BookState: Codable, Equatable {
+    struct Pos: Codable, Equatable {
+        var location: Int
+        var length: Int
+        var topChar: Int
+    }
+    var positions: [UUID: Pos] = [:]
+    var collapsedVolumes: [UUID] = []
+    /// 锁定的里程碑快照："<chapterID>/<filename>" -> 备注名称（不被自动清理）
+    var pinnedSnapshots: [String: String] = [:]
 }
 
 // MARK: - 统计（stats.json）

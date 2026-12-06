@@ -133,6 +133,7 @@ struct ChapterOutline: NSViewRepresentable {
 
         init(store: BookStore) {
             self.store = store
+            self.collapsed = store.collapsedVolumes
             super.init()
         }
 
@@ -216,6 +217,7 @@ struct ChapterOutline: NSViewRepresentable {
             }
             nodes = nodes.filter { live.contains($0.key) }
             collapsed.formIntersection(live)
+            store.collapsedVolumes = collapsed
             let wasEditing = editing != nil
             syncing = true
             ov.reloadData()
@@ -244,6 +246,7 @@ struct ChapterOutline: NSViewRepresentable {
             let vol = node(volumes[vi].id, volume: true)
             if !ov.isItemExpanded(vol) {
                 collapsed.remove(vol.id)
+                store.collapsedVolumes = collapsed
                 syncing = true; ov.expandItem(vol); syncing = false
             }
             let row = ov.row(forItem: node(id, volume: false))
@@ -322,10 +325,17 @@ struct ChapterOutline: NSViewRepresentable {
             } else {
                 guard let ch = chapter(n.id) else { return }
                 let count = counts[n.id] ?? 0
-                // 每章字数（网文章节常卡 2000～4000 字）；正在写的这章看底部状态栏的实时字数
-                cell.set(title: ch.title, detail: count > 0 ? SidebarFormat.chapterCount(count) : "")
-                // 读屏时整行读作“第一章 雨夜，3200 字”
-                cell.title.setAccessibilityLabel(count > 0 ? "\(ch.title)，\(count) 字" : ch.title)
+                let statusTag: String
+                switch ch.status {
+                case .buffered: statusTag = "存 "
+                case .revise: statusTag = "修 "
+                case .published: statusTag = "发 "
+                default: statusTag = ""
+                }
+                let detail = statusTag + (count > 0 ? SidebarFormat.chapterCount(count) : "")
+                cell.set(title: ch.title, detail: detail.trimmingCharacters(in: .whitespaces))
+                let statusAcc = ch.status.map { "，\($0.label)" } ?? ""
+                cell.title.setAccessibilityLabel(count > 0 ? "\(ch.title)\(statusAcc)，\(count) 字" : ch.title + statusAcc)
             }
         }
 
@@ -350,11 +360,43 @@ struct ChapterOutline: NSViewRepresentable {
         }
 
         func outlineViewItemDidCollapse(_ notification: Notification) {
-            if let n = notification.userInfo?["NSObject"] as? Node { collapsed.insert(n.id) }
+            if let n = notification.userInfo?["NSObject"] as? Node {
+                collapsed.insert(n.id)
+                store.collapsedVolumes = collapsed
+            }
         }
 
         func outlineViewItemDidExpand(_ notification: Notification) {
-            if let n = notification.userInfo?["NSObject"] as? Node { collapsed.remove(n.id) }
+            if let n = notification.userInfo?["NSObject"] as? Node {
+                collapsed.remove(n.id)
+                store.collapsedVolumes = collapsed
+            }
+        }
+
+        private func collapseOtherVolumes(except keepID: UUID) {
+            guard let ov = outline else { return }
+            syncing = true
+            for v in volumes {
+                let vn = node(v.id, volume: true)
+                if v.id == keepID {
+                    collapsed.remove(v.id)
+                    ov.expandItem(vn)
+                } else {
+                    collapsed.insert(v.id)
+                    ov.collapseItem(vn)
+                }
+            }
+            syncing = false
+            store.collapsedVolumes = collapsed
+        }
+
+        private func expandAllVolumes() {
+            guard let ov = outline else { return }
+            syncing = true
+            collapsed.removeAll()
+            for v in volumes { ov.expandItem(node(v.id, volume: true)) }
+            syncing = false
+            store.collapsedVolumes = collapsed
         }
 
         // MARK: 重命名
@@ -428,12 +470,27 @@ struct ChapterOutline: NSViewRepresentable {
                 menu.addItem(ActionItem("上移") { store.moveVolume(v.id, by: -1) })
                 menu.addItem(ActionItem("下移") { store.moveVolume(v.id, by: 1) })
                 menu.addItem(.separator())
+                menu.addItem(ActionItem("折叠其他卷") { [weak self] in self?.collapseOtherVolumes(except: v.id) })
+                menu.addItem(ActionItem("展开全部卷") { [weak self] in self?.expandAllVolumes() })
+                menu.addItem(.separator())
                 menu.addItem(ActionItem("删除整卷…") { [weak self] in self?.confirmDeleteVolume?(v) })
             } else {
                 let id = n.id
                 guard let vi = volumeOf[id] else { return }
                 let vol = volumes[vi]
                 let ci = vol.chapters.firstIndex { $0.id == id } ?? 0
+                let curStatus = vol.chapters[ci].status ?? .draft
+                menu.addItem(ActionItem("在参考栏打开（对照阅读）") { store.referenceChapterID = id })
+                let statusMenu = NSMenuItem(title: "状态（\(curStatus.label)）", action: nil, keyEquivalent: "")
+                let ssub = NSMenu()
+                for st in ChapterStatus.allCases {
+                    let it = ActionItem(st.label) { store.setStatus(id, st) }
+                    if st == curStatus { it.state = .on }
+                    ssub.addItem(it)
+                }
+                statusMenu.submenu = ssub
+                menu.addItem(statusMenu)
+                menu.addItem(.separator())
                 menu.addItem(ActionItem("重命名") { store.renamingID = id })
                 menu.addItem(ActionItem("在下方新建章节") { store.selectedChapterID = id; store.addChapter() })
                 let move = NSMenuItem(title: "移动到", action: nil, keyEquivalent: "")
@@ -571,9 +628,9 @@ private final class RowCell: NSTableCellView {
     }
 }
 
-/// 带闭包的菜单项
+/// 带闭包的菜单项（侧栏与编辑器右键菜单共用）
 @MainActor
-private final class ActionItem: NSMenuItem {
+final class ActionItem: NSMenuItem {
     private let handler: @MainActor () -> Void
 
     init(_ title: String, _ handler: @escaping @MainActor () -> Void) {

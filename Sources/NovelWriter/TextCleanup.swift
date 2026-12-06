@@ -68,14 +68,19 @@ enum TextCleanup {
 }
 
 extension BookStore {
-    /// 返回会被修改的章节（不写盘）
+    /// 返回会被修改的章节（不写盘，并发利用内存缓存）
     func cleanupPreview(_ o: CleanupOptions, only: UUID?) -> [(ChapterMeta, String)] {
         flushHandler?()
-        return allChapters.filter { only == nil || $0.id == only }.compactMap { ch in
-            let old = readChapter(ch.id)
+        let targets = allChapters.filter { only == nil || $0.id == only }
+        let texts = allChapterTexts()
+        let box = LockedArray<(ChapterMeta, String)?>(repeating: nil, count: targets.count)
+        DispatchQueue.concurrentPerform(iterations: targets.count) { i in
+            let ch = targets[i]
+            let old = texts[ch.id] ?? ""
             let new = TextCleanup.clean(old, o)
-            return new == old ? nil : (ch, new)
+            if new != old { box.storage[i] = (ch, new) }
         }
+        return box.storage.compactMap { $0 }
     }
 
     /// 写入整理结果，每章先留历史版本
@@ -83,7 +88,7 @@ extension BookStore {
         flushHandler?()
         for (ch, text) in results {
             snapshot(ch.id, readChapter(ch.id))
-            try? Data(text.utf8).write(to: chapterURL(ch.id), options: .atomic)
+            writeChapterDirect(ch.id, text)
             stats.setCount(ch.id, WordCounter.count(text), countTowardToday: false)
         }
         stats.persist()

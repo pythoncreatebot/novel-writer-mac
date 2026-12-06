@@ -74,10 +74,16 @@ final class AppModel: ObservableObject {
     @Published var showRenumber = false
     @Published var showBookCheck = false
     @Published var showWelcome = false
+    @Published var showQuickSwitcher = false
+    @Published var showBookshelf = false
+    /// 从编辑器右键唤起全书搜索时预填的关键词
+    @Published var prefilledSearchQuery = ""
     /// 拖到窗口上的书稿文件，导入面板打开时读取
     var pendingImportURL: URL?
     @Published var focusMode = false
     @Published var backupStatus = ""
+    let speech = SpeechProofreader()
+    let sprint = WritingSprint()
 
     private var enteredFullScreenForFocus = false
     private var backupLoop: Task<Void, Never>?
@@ -137,6 +143,7 @@ final class AppModel: ObservableObject {
 
     func open(_ folder: URL) {
         guard folder != store.folder else { return }
+        speech.stop()
         store.flushHandler?()
         backup(silent: true)
         if focusMode { toggleFocus() }
@@ -195,6 +202,57 @@ final class AppModel: ObservableObject {
         if all.indices.contains(j) { store.selectedChapterID = all[j].id }
     }
 
+    func jumpToLatestChapter() {
+        if let last = store.allChapters.last { store.selectedChapterID = last.id }
+    }
+
+    func toggleReferencePane() {
+        if store.referenceChapterID != nil {
+            store.referenceChapterID = nil
+        } else {
+            let all = store.allChapters
+            if let cur = store.selectedChapterID, let i = all.firstIndex(where: { $0.id == cur }), i > 0 {
+                store.referenceChapterID = all[i - 1].id
+            } else {
+                store.referenceChapterID = all.first?.id
+            }
+        }
+    }
+
+    func speakFromCurrentEditor() {
+        if speech.isSpeaking { speech.stop(); return }
+        guard let id = store.selectedChapterID else { return }
+        store.flushHandler?()
+        let text = store.readChapter(id)
+        let ns = text as NSString
+        let loc = min(editorCaretLocation() ?? 0, ns.length)
+        let slice = ns.substring(from: loc)
+        speech.speak(slice, baseOffset: loc) { [weak self] r in
+            self?.highlightSpeechRange(r)
+        }
+    }
+
+    static func findTextView(in view: NSView?) -> NovelTextView? {
+        guard let view else { return nil }
+        if let tv = view as? NovelTextView { return tv }
+        for s in view.subviews { if let tv = findTextView(in: s) { return tv } }
+        return nil
+    }
+
+    static var activeTextView: NovelTextView? {
+        for w in NSApp.windows where w.isVisible {
+            if let tv = findTextView(in: w.contentView) { return tv }
+        }
+        return nil
+    }
+
+    func highlightSpeechRange(_ range: NSRange) {
+        guard let tv = Self.activeTextView, let len = tv.textStorage?.length,
+              range.location >= 0, NSMaxRange(range) <= len else { return }
+        tv.setSelectedRange(range)
+        tv.scrollRangeToVisible(range)
+    }
+
     func copyCurrentChapterForWeb() {
         guard let id = store.selectedChapterID, let ch = store.chapter(id) else { return }
         store.flushHandler?()
@@ -220,10 +278,10 @@ final class AppModel: ObservableObject {
         store.flushHandler?()
         store.notes.saveNow()
         let title = store.manifest.title
-        Backup.run(bookFolder: store.folder, title: title) { [weak self] result in
+        Backup.run(bookFolder: store.folder, title: title, force: !silent) { [weak self] result in
             Task { @MainActor in
                 switch result {
-                case .success(let url): self?.backupStatus = "已备份到 iCloud 云盘：\(url.deletingLastPathComponent().lastPathComponent)/\(url.lastPathComponent)"
+                case .success(let url): self?.backupStatus = "已备份：\(url.deletingLastPathComponent().lastPathComponent)/\(url.lastPathComponent)"
                 case .failure(let e): self?.backupStatus = "备份失败：\(e.localizedDescription)"
                 }
             }
@@ -254,6 +312,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Divider()
             Button("新建书…") { app.showNewBook = true }
+            Button("书架管理…") { app.showBookshelf = true }
             Menu("打开书") {
                 ForEach(app.books, id: \.self) { url in
                     Button(app.title(of: url)) { app.open(url) }
@@ -283,10 +342,19 @@ struct AppCommands: Commands {
             Button("打开示例书（功能说明）") { app.openSampleBook() }
         }
         CommandMenu("章节") {
+            Button("快速跳转（章 / 设定 / 书）…") { app.showQuickSwitcher = true }
+                .keyboardShortcut("p", modifiers: [.command])
             Button("上一章") { app.selectAdjacentChapter(-1) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             Button("下一章") { app.selectAdjacentChapter(1) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            Button("跳到最新一章") { app.jumpToLatestChapter() }
+                .keyboardShortcut("j", modifiers: [.command])
+            Divider()
+            Button(app.store.referenceChapterID == nil ? "打开参考章节分屏" : "关闭参考章节分屏") { app.toggleReferencePane() }
+                .keyboardShortcut("\\", modifiers: [.command, .option])
+            Button(app.speech.isSpeaking ? "停止朗读校对" : "从光标处朗读校对") { app.speakFromCurrentEditor() }
+                .keyboardShortcut("r", modifiers: [.command, .option])
             Divider()
             Button("重命名本章") { app.store.renamingID = app.store.selectedChapterID }
             Button("在光标处拆分本章") { app.splitCurrentChapterAtCaret() }
@@ -337,6 +405,9 @@ struct SettingsView: View {
     @AppStorage(Pref.dailyGoal) private var goal = 3000
     @AppStorage(Pref.backupEnabled) private var backupEnabled = true
     @AppStorage(Pref.typewriter) private var typewriter = false
+    @AppStorage(Pref.spotlight) private var spotlight = false
+    @AppStorage(Pref.autoPair) private var autoPair = false
+    @AppStorage(Pref.localBackupPath) private var localBackupPath = ""
 
     var body: some View {
         TabView {
@@ -346,6 +417,8 @@ struct SettingsView: View {
             Form {
                 Stepper(value: $goal, in: 500...30000, step: 500) { Text("每日目标：\(goal) 字") }
                 Toggle("打字机滚动（光标行保持在屏幕中间）", isOn: $typewriter)
+                Toggle("段落聚光灯（淡化非当前段，专注正在写的段落）", isOn: $spotlight)
+                Toggle("中文引号/括号自动成对补全（“” 「」 （） 【】 《》）", isOn: $autoPair)
                 LabeledContent("书稿位置") {
                     Text(app.store.folder.path).textSelection(.enabled).font(.caption)
                 }
@@ -354,10 +427,22 @@ struct SettingsView: View {
             .padding(20)
             .tabItem { Label("写作", systemImage: "pencil") }
             Form {
-                Toggle("自动备份到 iCloud 云盘（启动后、每 15 分钟、退出时）", isOn: $backupEnabled)
-                Text(Backup.isICloudAvailable ? "备份位置：iCloud 云盘 / 小说写作备份 / 书名 / 日期，保留 30 天。历史版本只保存在本机。"
-                                              : "没有检测到 iCloud 云盘，请在 系统设置 → Apple ID → iCloud 里打开 iCloud 云盘。")
+                Toggle("自动备份（启动后、每 15 分钟、退出时，打包为单文件 .zip，无改动跳过）", isOn: $backupEnabled)
+                Text(Backup.isICloudAvailable ? "iCloud 备份：iCloud 云盘 / 小说写作备份 / 书名 / 日期.zip，保留 30 天。"
+                                              : "没有检测到 iCloud 云盘，请在 系统设置 → Apple ID → iCloud 里打开，或下方指定本地/外置盘备份。")
                     .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    LabeledContent("额外本地/外置盘备份") {
+                        Text(localBackupPath.isEmpty ? "未设置" : localBackupPath)
+                            .font(.caption).lineLimit(1).truncationMode(.middle)
+                    }
+                    Button("选择…") {
+                        let p = NSOpenPanel()
+                        p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
+                        if p.runModal() == .OK, let u = p.url { localBackupPath = u.path }
+                    }
+                    if !localBackupPath.isEmpty { Button("清除") { localBackupPath = "" } }
+                }
                 if let last = UserDefaults.standard.object(forKey: Backup.lastBackupKey) as? Date {
                     Text("上次备份：\(last.formatted(date: .abbreviated, time: .shortened))").font(.callout)
                 }
@@ -374,6 +459,6 @@ struct SettingsView: View {
             .padding(20)
             .tabItem { Label("备份", systemImage: "icloud") }
         }
-        .frame(width: 520, height: 400)
+        .frame(width: 540, height: 420)
     }
 }

@@ -9,18 +9,32 @@ struct EditorView: NSViewRepresentable {
     let reloadToken: Int
     let format: EditorFormat
     let typewriter: Bool
+    var spotlight: Bool = false
+    var autoPair: Bool = false
+    var onContextAction: ((EditorContextAction) -> Void)? = nil
+
+    enum EditorContextAction {
+        case lookupCodex(CodexEntry)
+        case addCodex(String, CodexKind)
+        case searchBook(String)
+        case speakFrom(Int, String)
+        case stopSpeaking
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = Self.makeScrollView(delegate: context.coordinator)
-        context.coordinator.textView = scroll.documentView as? NovelTextView
+        let tv = scroll.documentView as? NovelTextView
+        context.coordinator.textView = tv
+        tv?.storeRef = store
+        tv?.onContextAction = onContextAction
         let store = self.store
         store.flushHandler = { [weak coordinator = context.coordinator, weak store] in
             coordinator?.flush()
             store?.drainIO()
         }
-        context.coordinator.apply(format: format, typewriter: typewriter)
+        context.coordinator.apply(format: format, typewriter: typewriter, spotlight: spotlight, autoPair: autoPair)
         context.coordinator.load(chapterID)
         context.coordinator.loadedToken = reloadToken
         return scroll
@@ -71,7 +85,8 @@ struct EditorView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let c = context.coordinator
-        c.apply(format: format, typewriter: typewriter)
+        c.textView?.onContextAction = onContextAction
+        c.apply(format: format, typewriter: typewriter, spotlight: spotlight, autoPair: autoPair)
         if c.loadedID != chapterID || c.loadedToken != reloadToken {
             if c.loadedID != chapterID { c.flush(snapshot: true) } else { c.cancelPendingSave() }
             c.loadedToken = reloadToken
@@ -101,16 +116,26 @@ struct EditorView: NSViewRepresentable {
                                                    name: NSApplication.willTerminateNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(appResigned),
                                                    name: NSApplication.didResignActiveNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
+                                                   name: NSApplication.didBecomeActiveNotification, object: nil)
         }
 
         @objc private func appWillTerminate() { rememberPosition(); flush(snapshot: true); store.drainIO() }
         @objc private func appResigned() { rememberPosition(); flush() }
+        @objc private func appBecameActive() {
+            if let id = loadedID { store.checkExternalChange(id) }
+        }
 
-        func apply(format: EditorFormat, typewriter: Bool) {
+        func apply(format: EditorFormat, typewriter: Bool, spotlight: Bool = false, autoPair: Bool = false) {
             guard let tv = textView else { return }
             tv.typewriterMode = typewriter
+            tv.spotlightMode = spotlight
+            tv.autoPairMode = autoPair
             tv.columnWidth = format.columnWidth
-            guard format != currentFormat else { return }
+            guard format != currentFormat else {
+                tv.updateSpotlight(themeText: format.theme.text)
+                return
+            }
             currentFormat = format
             let attrs = format.attributes
             tv.backgroundColor = format.theme.background
@@ -121,7 +146,6 @@ struct EditorView: NSViewRepresentable {
                 : NSColor(srgbRed: 0.80, green: 0.86, blue: 0.95, alpha: 1)]
             let look = NSAppearance(named: format.theme.isDark ? .darkAqua : .aqua)
             tv.appearance = look
-            // 滚动条槽跟着正文背景走，夜间主题右侧不再露出一条浅色
             tv.enclosingScrollView?.appearance = look
             tv.enclosingScrollView?.scrollerKnobStyle = format.theme.isDark ? .light : .dark
             tv.font = format.font
@@ -133,6 +157,7 @@ struct EditorView: NSViewRepresentable {
                 storage.endEditing()
             }
             tv.updateInsets()
+            tv.updateSpotlight(themeText: format.theme.text)
         }
 
         func load(_ id: UUID?) {
@@ -269,11 +294,20 @@ struct EditorView: NSViewRepresentable {
             if snapshot { store.snapshot(id, text) }
         }
 
-        // MARK: 打字机滚动
+        // MARK: 选区字数、聚光灯与打字机滚动
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let tv = textView, tv.typewriterMode else { return }
-            tv.centerCaret()
+            guard let tv = textView else { return }
+            if let storage = tv.textStorage {
+                let sel = tv.selectedRange()
+                let n = sel.length > 0 && NSMaxRange(sel) <= storage.length
+                    ? WordCounter.count(storage.mutableString, range: sel) : 0
+                if store.stats.selectedWords != n { store.stats.selectedWords = n }
+            }
+            if tv.spotlightMode, let color = currentFormat?.theme.text {
+                tv.updateSpotlight(themeText: color)
+            }
+            if tv.typewriterMode { tv.centerCaret() }
         }
     }
 }
@@ -292,11 +326,98 @@ final class EditorScrollView: NSScrollView {
 }
 
 final class NovelTextView: NSTextView {
+    weak var storeRef: BookStore?
+    var onContextAction: ((EditorView.EditorContextAction) -> Void)?
     var typewriterMode = false {
         didSet { if oldValue != typewriterMode { updateInsets(); if typewriterMode { centerCaret() } } }
     }
+    var spotlightMode = false
+    var autoPairMode = false
     var columnWidth: CGFloat = 760 {
         didSet { if oldValue != columnWidth { updateInsets() } }
+    }
+
+    /// 段落聚光灯：用 NSLayoutManager 临时属性淡化非当前段，不污染 Undo 栈也不触发脏标记
+    func updateSpotlight(themeText: NSColor) {
+        guard let lm = layoutManager, let storage = textStorage else { return }
+        let full = NSRange(location: 0, length: storage.length)
+        lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: full)
+        guard spotlightMode, full.length > 0 else { return }
+        let sel = selectedRange()
+        let clamped = NSRange(location: min(sel.location, full.length), length: min(sel.length, max(0, full.length - min(sel.location, full.length))))
+        let para = storage.mutableString.paragraphRange(for: clamped)
+        let dim = themeText.withAlphaComponent(0.32)
+        if para.location > 0 {
+            lm.addTemporaryAttribute(.foregroundColor, value: dim, forCharacterRange: NSRange(location: 0, length: para.location))
+        }
+        let after = NSMaxRange(para)
+        if after < full.length {
+            lm.addTemporaryAttribute(.foregroundColor, value: dim, forCharacterRange: NSRange(location: after, length: full.length - after))
+        }
+    }
+
+    /// 中文成对标点自动补全与跳过（拼音组字中绝不介入）
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        if autoPairMode, !hasMarkedText(), let s = string as? String, s.count == 1, let storage = textStorage {
+            let ns = storage.mutableString
+            let sel = selectedRange()
+            if sel.length == 0, AutoPair.isClosing(s), sel.location < ns.length,
+               ns.substring(with: NSRange(location: sel.location, length: 1)) == s {
+                setSelectedRange(NSRange(location: sel.location + 1, length: 0))
+                return
+            }
+            if let close = AutoPair.closing(for: s) {
+                if sel.length > 0, NSMaxRange(sel) <= ns.length {
+                    let wrapped = s + ns.substring(with: sel) + close
+                    super.insertText(wrapped, replacementRange: sel)
+                    setSelectedRange(NSRange(location: sel.location + (s as NSString).length, length: sel.length))
+                } else {
+                    let start = sel.location
+                    super.insertText(s + close, replacementRange: replacementRange)
+                    setSelectedRange(NSRange(location: start + (s as NSString).length, length: 0))
+                }
+                return
+            }
+        }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    /// 右键菜单联动设定库、全书搜索与听稿校对
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        guard let onContextAction else { return menu }
+        let ns = (textStorage?.mutableString ?? "") as NSString
+        let sel = selectedRange()
+        let selected = sel.length > 0 && NSMaxRange(sel) <= ns.length
+            ? ns.substring(with: sel).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+
+        var extra: [NSMenuItem] = []
+        if !selected.isEmpty && selected.count <= 30 {
+            if let entry = storeRef?.notes.findEntry(named: selected) {
+                extra.append(ActionItem("查设定「\(entry.name)」") { onContextAction(.lookupCodex(entry)) })
+            } else {
+                let addMenu = NSMenuItem(title: "将「\(selected)」加入设定库", action: nil, keyEquivalent: "")
+                let sub = NSMenu()
+                for k in CodexKind.allCases {
+                    sub.addItem(ActionItem(k.label) { onContextAction(.addCodex(selected, k)) })
+                }
+                addMenu.submenu = sub
+                extra.append(addMenu)
+            }
+            extra.append(ActionItem("全书搜索「\(selected)」") { onContextAction(.searchBook(selected)) })
+        }
+        if !selected.isEmpty {
+            extra.append(ActionItem("朗读选中内容") { onContextAction(.speakFrom(sel.location, selected)) })
+        } else if ns.length > 0 {
+            let loc = min(sel.location, ns.length)
+            let tail = ns.substring(from: loc)
+            extra.append(ActionItem("从光标处朗读校对") { onContextAction(.speakFrom(loc, tail)) })
+        }
+        if !extra.isEmpty {
+            extra.append(.separator())
+            for (i, item) in extra.enumerated() { menu.insertItem(item, at: i) }
+        }
+        return menu
     }
 
     override func setFrameSize(_ newSize: NSSize) {
