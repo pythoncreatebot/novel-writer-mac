@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import SwiftUI
 
@@ -86,4 +87,22 @@ struct TodayGoalCard: View {
             }.padding(14).frame(width: 240)
         }
     }
+}
+
+/// 纸铺满整窗后，窗口标题、浮动侧栏和资料栏都直接压在纸上：
+/// 手动选了夜间纸就让整窗走深色，选了浅色纸就走浅色，免得浅色界面配黑纸时标题看不见。
+/// 纸色选“自动”时不干预，跟随系统和应用的外观设置。
+struct WindowAppearanceMatcher: NSViewRepresentable {
+    let dark: Bool?
+    final class Probe: NSView {
+        var dark: Bool? { didSet { apply() } }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); apply() }
+        func apply() {
+            guard let w = window else { return }
+            let want = dark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
+            if w.appearance?.name != want?.name { w.appearance = want }
+        }
+    }
+    func makeNSView(context: Context) -> Probe { let p = Probe(); p.dark = dark; return p }
+    func updateNSView(_ p: Probe, context: Context) { if p.dark != dark { p.dark = dark } }
 }

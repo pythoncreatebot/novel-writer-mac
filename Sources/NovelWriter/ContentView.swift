@@ -66,6 +66,7 @@ struct ContentView: View {
             .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: inspectorVisible)
         }
         .background(paper.ignoresSafeArea())
+        .background(WindowAppearanceMatcher(dark: EditorTheme(rawValue: theme)?.isDark))
         Group {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) { split.toolbar { capsuleToolbar } } else { split.toolbar { classicToolbar } }
