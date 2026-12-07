@@ -8,12 +8,12 @@ struct InspectorView: View {
     var onOpenStoryBoard: () -> Void = {}
     var onRenameEntity: (String) -> Void = { _ in }
     var onInsertText: (String) -> Void = { _ in }
-    @AppStorage(Pref.inspectorTab) private var tab = 0
+    @AppStorage(Pref.inspectorTab) private var tab = 4
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) { Text("设定库").tag(0); Text("大纲").tag(1); Text("关系图").tag(2); Text("统计").tag(3) }
+            Picker("", selection: $tab) { Text("本章").tag(4); Text("设定库").tag(0); Text("大纲").tag(1); Text("关系图").tag(2); Text("统计").tag(3) }
                 .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.vertical, 8)
             Divider()
             Group {
@@ -21,7 +21,8 @@ struct InspectorView: View {
                 case 0: CodexPanel(store: store, notes: notes, people: store.people, onRenameEntity: onRenameEntity)
                 case 1: OutlinePanel(store: store, notes: notes, onOpenStoryBoard: onOpenStoryBoard, onInsertText: onInsertText)
                 case 2: RelationInspectorPanel(store: store, notes: notes, onExpand: onExpandGraph)
-                default: StatsPanel(store: store, stats: store.stats)
+                case 3: StatsPanel(store: store, stats: store.stats)
+                default: ChapterBriefPanel(store: store, notes: notes)
                 }
             }
             .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: tab)

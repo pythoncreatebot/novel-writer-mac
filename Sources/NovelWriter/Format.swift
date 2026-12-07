@@ -13,7 +13,7 @@ enum Pref {
         UserDefaults.standard.register(defaults: [
             fontFamily: "Songti SC", fontSize: 18.0, lineHeight: 1.8, paragraphSpacing: 10.0, indentChars: 2.0,
             theme: EditorTheme.autoRaw, appearance: AppAppearance.system.rawValue, columnWidth: 760.0,
-            dailyGoal: 3000, backupEnabled: true, typewriter: false, showInspector: true, spotlight: false, autoPair: false,
+            dailyGoal: 3000, inspectorTab: 4, backupEnabled: true, typewriter: false, showInspector: true, spotlight: false, autoPair: false,
         ])
     }
 }
