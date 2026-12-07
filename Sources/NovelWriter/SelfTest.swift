@@ -100,7 +100,7 @@ enum SelfTest {
         app.activeSheet = .export; await sleep(1.2); await shotSheet("09-导出"); app.activeSheet = nil; await sleep(0.8)
         await shotFormatPanel("11-排版面板-浅色", dark: false); await shotFormatPanel("11b-排版面板-深色", dark: true)
 
-        UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme); await sleep(0.8); await shot("04-夜间主题")
+        UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme); await sleep(2.5); await shot("04-夜间主题")
         UserDefaults.standard.set(EditorTheme.paper.rawValue, forKey: Pref.theme)
         app.toggleFocus(); await sleep(2.5); await shot("05-专注模式"); app.toggleFocus(); await sleep(2.5)
 
