@@ -100,7 +100,7 @@ enum SelfTest {
         app.activeSheet = .export; await sleep(1.2); await shotSheet("09-导出"); app.activeSheet = nil; await sleep(0.8)
         await shotFormatPanel("11-排版面板-浅色", dark: false); await shotFormatPanel("11b-排版面板-深色", dark: true)
 
-        UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme); await sleep(0.8); await shot("04-夜间主题")
+        UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme); await sleep(2.5); await shot("04-夜间主题")
         UserDefaults.standard.set(EditorTheme.paper.rawValue, forKey: Pref.theme)
         app.toggleFocus(); await sleep(2.5); await shot("05-专注模式"); app.toggleFocus(); await sleep(2.5)
 
@@ -174,7 +174,20 @@ enum SelfTest {
 
     private static func shot(_ name: String) async {
         await sleep(0.3); guard let v = window?.contentView?.superview ?? window?.contentView else { return }
-        v.layoutSubtreeIfNeeded(); savePNG(v, name)
+        v.layoutSubtreeIfNeeded()
+        // 先用系统截屏拍真实合成后的窗口（Liquid Glass 侧栏、浮层只有这样才拍得到），不行再退回视图自绘
+        if let w = window, captureWindow(w, name) { return }
+        savePNG(v, name)
+    }
+    private static func captureWindow(_ w: NSWindow, _ name: String) -> Bool {
+        let url = outDir.appendingPathComponent("screenshots/\(name).png")
+        try? FileManager.default.removeItem(at: url)
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-o", "-l\(w.windowNumber)", url.path]
+        guard (try? p.run()) != nil else { return false }
+        p.waitUntilExit()
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        return p.terminationStatus == 0 && size > 20_000
     }
     private static func savePNG(_ view: NSView, _ name: String) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
@@ -212,5 +225,59 @@ enum SelfTest {
         let json: [String: Any] = ["passed": failed.isEmpty, "checks": checks.map { ["name": $0.name, "ok": $0.ok, "detail": $0.detail] }, "timings": timings]
         if let d = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: outDir.appendingPathComponent("report.json")) }
         NSLog("[selftest] done, \(failed.count) failed"); exit(failed.isEmpty ? 0 : 1)
+    }
+}
+
+/// 冷启动实测：`NovelWriter --launch-probe`。从进程创建（内核记录的启动时刻）到当前书的正文画进窗口，
+/// 再在这一章末尾打 40 个字量每键延迟，结果追加到 NOVELWRITER_SELFTEST_OUT/launch.md 后退出。
+/// CI 在自检之后用 50 万字测试书跑三次（自检最后打开的就是这本书）。
+@MainActor
+enum LaunchProbe {
+    static var isActive: Bool { CommandLine.arguments.contains("--launch-probe") }
+
+    static func processStart() -> Date? {
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return nil }
+        let tv = info.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(tv.tv_sec) + Double(tv.tv_usec) / 1_000_000)
+    }
+
+    static func run(app: AppModel) {
+        let start = processStart() ?? Date(), deadline = Date().addingTimeInterval(30)
+        func poll() {
+            let tv = NSApp.windows.lazy.filter { $0.isVisible }.compactMap { AppModel.findTextView(in: $0.contentView) }.first
+            guard let tv, tv.window != nil, !tv.string.isEmpty else {
+                if Date() > deadline { write("| 超时 | 30 秒内正文没出现 | | | |"); exit(1) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.004, execute: poll); return
+            }
+            tv.window?.displayIfNeeded()
+            let launchMs = Date().timeIntervalSince(start) * 1000
+            // 正文出现后再给主循环一点时间把剩下的首屏工作做完，再量打字
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                tv.window?.makeFirstResponder(tv)
+                tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+                var lat: [Double] = []
+                for ch in "冷启动之后马上接着往下写，看看每个字上屏要多久。一二三四五六七八九十" {
+                    let t = CFAbsoluteTimeGetCurrent()
+                    tv.insertText(String(ch), replacementRange: tv.selectedRange()); tv.displayIfNeeded()
+                    lat.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+                }
+                tv.undoManager?.removeAllActions()
+                let s = lat.sorted(), p95 = s[min(s.count - 1, Int(Double(s.count) * 0.95))]
+                write(String(format: "| %.0f ms | %@ 字 | %.2f ms | %.2f ms | %.2f ms |", launchMs,
+                             app.store.stats.total.formatted(), lat.reduce(0, +) / Double(lat.count), p95, s.last ?? 0))
+                exit(0)
+            }
+        }
+        poll()
+    }
+
+    private static func write(_ row: String) {
+        let dir = SelfTest.outDir, url = dir.appendingPathComponent("launch.md")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        try? (old + row + "\n").write(to: url, atomically: true, encoding: .utf8)
+        NSLog("[launch-probe] \(row)")
     }
 }

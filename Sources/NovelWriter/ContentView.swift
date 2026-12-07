@@ -32,9 +32,8 @@ struct ContentView: View {
                      indentChars: indentChars, theme: EditorTheme.resolve(theme, dark: colorScheme == .dark), columnWidth: columnWidth)
     }
 
-    private var inspectorPresented: Binding<Bool> {
-        Binding(get: { showInspector && !app.focusMode }, set: { if !app.focusMode { showInspector = $0 } })
-    }
+    private var inspectorVisible: Bool { showInspector && !app.focusMode }
+    private var paper: Color { Color(nsColor: format.theme.background) }
 
     @ViewBuilder private var inspectorContent: some View {
         InspectorView(
@@ -47,42 +46,39 @@ struct ContentView: View {
     }
 
     var body: some View {
+        // 浮光：整窗铺一张纸，侧栏、资料栏、工具栏和状态胶囊都浮在纸上。
+        // macOS 26 用系统 Liquid Glass；macOS 13–15 退回普通毛玻璃，功能一样。
         let split = NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(store: store).navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 360)
+            SidebarView(store: store).navigationSplitViewColumnWidth(min: 190, ideal: 236, max: 360)
         } detail: {
-            if #available(macOS 14.0, *) {
+            HStack(spacing: 0) {
                 EditorColumn(app: app, store: store, format: format, typewriter: typewriter || app.focusMode,
                              spotlight: spotlight, autoPair: autoPair, focusMode: app.focusMode, showSprint: $showSprint)
-                    .background(Color(nsColor: format.theme.background))
-            } else {
-                HStack(spacing: 0) {
-                    EditorColumn(app: app, store: store, format: format, typewriter: typewriter || app.focusMode,
-                                 spotlight: spotlight, autoPair: autoPair, focusMode: app.focusMode, showSprint: $showSprint)
-                    if showInspector && !app.focusMode {
-                        Divider()
-                        inspectorContent.frame(width: 316)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
+                if inspectorVisible {
+                    inspectorContent
+                        .frame(width: FloatingLayout.inspectorWidth)
+                        .floatingPanel()
+                        .padding(.vertical, FloatingLayout.gap).padding(.trailing, FloatingLayout.gap).padding(.leading, 4)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
-                .background(Color(nsColor: format.theme.background))
-                .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: showInspector)
             }
+            .background(paper.ignoresSafeArea())
+            .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: inspectorVisible)
         }
+        .background(paper.ignoresSafeArea())
+        .background(WindowAppearanceMatcher(dark: EditorTheme(rawValue: theme)?.isDark))
         Group {
-            if #available(macOS 14.0, *) {
-                split.inspector(isPresented: inspectorPresented) {
-                    inspectorContent.inspectorColumnWidth(min: 276, ideal: 316, max: 440)
-                }
-            } else {
-                split
-            }
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) { split.toolbar { capsuleToolbar } } else { split.toolbar { classicToolbar } }
+            #else
+            split.toolbar { classicToolbar }
+            #endif
         }
-        .toolbar { toolbar }
         .onChange(of: app.focusMode) { focus in withAnimation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion)) { columns = focus ? .detailOnly : .all } }
         .sheet(item: $app.activeSheet) { sheetView($0) }
         .onAppear {
             let d = UserDefaults.standard
-            guard !d.bool(forKey: "didShowWelcome"), !SelfTest.isActive else { return }
+            guard !d.bool(forKey: "didShowWelcome"), !SelfTest.isActive, !LaunchProbe.isActive else { return }
             d.set(true, forKey: "didShowWelcome")
             if app.books.count <= 1 && store.stats.total == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.activeSheet = .welcome } }
         }
@@ -117,58 +113,83 @@ struct ContentView: View {
         }
     }
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            Menu {
-                ForEach(app.books, id: \.self) { url in
-                    Button { app.open(url) } label: { url == store.folder ? Label(app.title(of: url), systemImage: "checkmark") : Label(app.title(of: url), systemImage: "book") }
-                }
-                Divider()
-                Button("书架管理（切换/归档/封面）…") { app.activeSheet = .bookshelf }
-                Button("新建书…") { app.activeSheet = .newBook }
-                Button("导入书稿（TXT / Word）…") { app.activeSheet = .importBook }
-                Button("重命名这本书…") { app.activeSheet = .renameBook }
-            } label: { Label("书架", systemImage: "books.vertical").labelStyle(.titleAndIcon) }.help("切换、新建、导入或管理多本书稿")
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { store.addChapter() } label: { Label("新章", systemImage: "square.and.pencil").labelStyle(.titleAndIcon) }.help("新建一章（⌘N）")
-            Button { app.activeSheet = .storyBoard } label: { Label("故事板", systemImage: "rectangle.grid.2x2").labelStyle(.titleAndIcon) }.help("卡片墙：一屏看全卷每章时间、地点、视角、梗概与伏笔（⌥⌘M）")
-            Button { app.activeSheet = .relationGraph } label: { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted").labelStyle(.titleAndIcon) }.help("人物与势力思维导图：写本章时自动亮出相关人物关系（⌥⌘G）")
-            Button { app.prefilledSearchQuery = ""; app.activeSheet = .search } label: { Label("搜索", systemImage: "magnifyingglass").labelStyle(.titleAndIcon) }.help("全书搜索正文、章名、大纲与设定，支持替换（⇧⌘F）")
-            Button { showFormat.toggle() } label: { Label("排版", systemImage: "textformat.size").labelStyle(.titleAndIcon) }.help("调整正文字体、字号、行距、纸张背景与栏宽")
-                .popover(isPresented: $showFormat, arrowEdge: .bottom) { FormatControls().padding(16).frame(width: FormatControls.panelWidth) }
-            Menu {
-                Section("写作与对照") {
-                    Button("查光标处设定卡（不切栏浮窗看资料）⌥⌘D") { app.lookupCodexAtCaret() }
-                    Button("快速跳转（搜章名/人物/书名）⌘P") { app.activeSheet = .quickSwitcher }
-                    Button(store.referenceChapterID == nil ? "左右对照前文（分屏看另一章）⌥⌘\\" : "关闭左右对照分屏") { app.toggleReferencePane() }
-                    Button(app.focusMode ? "退出全屏专注模式 ⇧⌘↩" : "全屏专注模式（隐藏左右栏）⇧⌘↩") { app.toggleFocus() }
-                    Button("码字冲刺（定时/定字倒计时）…") { showSprint = true }
-                    Button(app.speech.isSpeaking ? "停止语音朗读" : "语音朗读校对（听出错别字）⌥⌘R") { app.speakFromCurrentEditor() }
-                }
-                Section("防吃书与整理") {
-                    Button("书稿体检（防吃书/错字/久未收伏笔/口头禅）⌥⌘B") { app.activeSheet = .bookCheck }
-                    Button("全书联动改名（正文+设定+大纲同步改）…") { app.openRenameEntity() }
-                    Button("一键规范标点与空行（排版整理）⌥⌘L") { app.activeSheet = .cleanup }
-                    Button("本章历史版本（每 10 分钟自动留档）⌥⌘Y") { app.activeSheet = .history }
-                    Button("回收站（恢复已删章节）…") { app.activeSheet = .trash }
-                }
-                Section("导出与备份") {
-                    Button("复制本章（网文首行缩进格式）⌥⇧⌘C") { app.copyCurrentChapterForWeb() }
-                    Button("导出整书（TXT / Word / PDF / EPUB）⇧⌘E") { app.activeSheet = .export }
-                    Button("立即备份到 iCloud 云盘") { app.backup(silent: false) }
-                }
-                Section("编辑器手感") {
-                    Toggle("打字机滚动（打字行固定在屏幕正中）", isOn: $typewriter)
-                    Toggle("段落聚光灯（淡化非当前段，减少分心）", isOn: $spotlight)
-                    Toggle("中文引号/括号自动成对补全", isOn: $autoPair)
-                }
-                Divider()
-                Button("功能上手指南（一眼看懂所有功能）…") { app.activeSheet = .welcome }
-            } label: { Label("工具", systemImage: "wrench.and.screwdriver").labelStyle(.titleAndIcon) }.help("查设定、防吃书体检、联动改名、对照分屏、导出与上手指南")
-            Button { withAnimation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion)) { showInspector.toggle() } } label: { Label("资料栏", systemImage: "sidebar.right").labelStyle(.titleAndIcon) }.help("显示/隐藏右侧：设定库、大纲、灵感箱、关系图与统计（⌥⌘0）")
-        }
+    // MARK: 胶囊工具栏：书架 ｜ 写（新章/故事板/关系图） ｜ 查（搜索/排版/工具） ｜ 资料栏
+
+    private var bookshelfMenu: some View {
+        Menu {
+            ForEach(app.books, id: \.self) { url in
+                Button { app.open(url) } label: { url == store.folder ? Label(app.title(of: url), systemImage: "checkmark") : Label(app.title(of: url), systemImage: "book") }
+            }
+            Divider()
+            Button("书架管理（切换/归档/封面）…") { app.activeSheet = .bookshelf }
+            Button("新建书…") { app.activeSheet = .newBook }
+            Button("导入书稿（TXT / Word）…") { app.activeSheet = .importBook }
+            Button("重命名这本书…") { app.activeSheet = .renameBook }
+        } label: { Label("书架", systemImage: "books.vertical").labelStyle(.titleAndIcon) }.help("切换、新建、导入或管理多本书稿")
     }
+
+    @ViewBuilder private var writeButtons: some View {
+        Button { store.addChapter() } label: { Label("新章", systemImage: "square.and.pencil").labelStyle(.titleAndIcon) }.help("新建一章（⌘N）")
+        Button { app.activeSheet = .storyBoard } label: { Label("故事板", systemImage: "rectangle.grid.2x2").labelStyle(.titleAndIcon) }.help("卡片墙：一屏看全卷每章时间、地点、视角、梗概与伏笔（⌥⌘M）")
+        Button { app.activeSheet = .relationGraph } label: { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted").labelStyle(.titleAndIcon) }.help("人物与势力思维导图：写本章时自动亮出相关人物关系（⌥⌘G）")
+    }
+
+    @ViewBuilder private var lookButtons: some View {
+        Button { app.prefilledSearchQuery = ""; app.activeSheet = .search } label: { Label("搜索", systemImage: "magnifyingglass").labelStyle(.titleAndIcon) }.help("全书搜索正文、章名、大纲与设定，支持替换（⇧⌘F）")
+        Button { showFormat.toggle() } label: { Label("排版", systemImage: "textformat.size").labelStyle(.titleAndIcon) }.help("调整正文字体、字号、行距、纸张背景与栏宽")
+            .popover(isPresented: $showFormat, arrowEdge: .bottom) { FormatControls().padding(16).frame(width: FormatControls.panelWidth) }
+        Menu {
+            Section("写作与对照") {
+                Button("查光标处设定卡（不切栏浮窗看资料）⌥⌘D") { app.lookupCodexAtCaret() }
+                Button("快速跳转（搜章名/人物/书名）⌘P") { app.activeSheet = .quickSwitcher }
+                Button(store.referenceChapterID == nil ? "左右对照前文（分屏看另一章）⌥⌘\\" : "关闭左右对照分屏") { app.toggleReferencePane() }
+                Button(app.focusMode ? "退出全屏专注模式 ⇧⌘↩" : "全屏专注模式（隐藏左右栏）⇧⌘↩") { app.toggleFocus() }
+                Button("码字冲刺（定时/定字倒计时）…") { showSprint = true }
+                Button(app.speech.isSpeaking ? "停止语音朗读" : "语音朗读校对（听出错别字）⌥⌘R") { app.speakFromCurrentEditor() }
+            }
+            Section("防吃书与整理") {
+                Button("书稿体检（防吃书/错字/久未收伏笔/口头禅）⌥⌘B") { app.activeSheet = .bookCheck }
+                Button("全书联动改名（正文+设定+大纲同步改）…") { app.openRenameEntity() }
+                Button("一键规范标点与空行（排版整理）⌥⌘L") { app.activeSheet = .cleanup }
+                Button("本章历史版本（每 10 分钟自动留档）⌥⌘Y") { app.activeSheet = .history }
+                Button("回收站（恢复已删章节）…") { app.activeSheet = .trash }
+            }
+            Section("导出与备份") {
+                Button("复制本章（网文首行缩进格式）⌥⇧⌘C") { app.copyCurrentChapterForWeb() }
+                Button("导出整书（TXT / Word / PDF / EPUB）⇧⌘E") { app.activeSheet = .export }
+                Button("立即备份到 iCloud 云盘") { app.backup(silent: false) }
+            }
+            Section("编辑器手感") {
+                Toggle("打字机滚动（打字行固定在屏幕正中）", isOn: $typewriter)
+                Toggle("段落聚光灯（淡化非当前段，减少分心）", isOn: $spotlight)
+                Toggle("中文引号/括号自动成对补全", isOn: $autoPair)
+            }
+            Divider()
+            Button("功能上手指南（一眼看懂所有功能）…") { app.activeSheet = .welcome }
+        } label: { Label("工具", systemImage: "wrench.and.screwdriver").labelStyle(.titleAndIcon) }.help("查设定、防吃书体检、联动改名、对照分屏、导出与上手指南")
+    }
+
+    private var inspectorButton: some View {
+        Button { withAnimation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion)) { showInspector.toggle() } } label: { Label("资料栏", systemImage: "sidebar.right").labelStyle(.titleAndIcon) }.help("显示/隐藏右侧：设定库、大纲、灵感箱、关系图与统计（⌥⌘0）")
+    }
+
+    @ToolbarContentBuilder private var classicToolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { bookshelfMenu }
+        ToolbarItemGroup(placement: .primaryAction) { writeButtons; lookButtons; inspectorButton }
+    }
+
+    #if compiler(>=6.2)
+    /// macOS 26：每组按钮各自一颗玻璃胶囊
+    @available(macOS 26.0, *)
+    @ToolbarContentBuilder private var capsuleToolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { bookshelfMenu }
+        ToolbarItemGroup(placement: .primaryAction) { writeButtons }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) { lookButtons }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) { inspectorButton }
+    }
+    #endif
 }
 
 private struct EditorColumn: View {
@@ -333,7 +354,6 @@ struct StatusBar: View {
     @ObservedObject var speech: SpeechProofreader
     let buffered: (chapters: Int, words: Int), theme: EditorTheme
     @Binding var showSprint: Bool
-    @AppStorage(Pref.dailyGoal) private var goal = 3000
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -380,15 +400,9 @@ struct StatusBar: View {
             }
             Divider().frame(height: 12)
             Button { showSprint.toggle() } label: {
-                let reached = stats.today >= goal
-                HStack(spacing: 6) {
-                    if reached { Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(.green) }
-                    Text("今日 \(max(0, stats.today).formatted())/\(goal.formatted())").contentTransition(.numericText()).lineLimit(1)
-                    ProgressView(value: min(1, Double(max(0, stats.today)) / Double(max(1, goal))))
-                        .frame(width: 56).tint(reached ? .green : .accentColor)
-                }.contentShape(Rectangle())
+                Label(sprint.active ? "冲刺中" : "冲刺", systemImage: "flame").labelStyle(.titleAndIcon).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("点击开启码字冲刺")
+            .buttonStyle(.plain).help("码字冲刺：定时或定字倒计时（今日目标见左侧卡片）")
             .popover(isPresented: $showSprint, arrowEdge: .top) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("码字冲刺").font(.headline)
@@ -406,7 +420,6 @@ struct StatusBar: View {
         .padding(.horizontal, 14).padding(.vertical, 6)
         .adaptiveGlass(in: Capsule())
         .animation(Motion.resolve(.easeOut(duration: 0.18), reduceMotion: reduceMotion), value: stats.currentChapter)
-        .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: stats.today >= goal)
         .animation(Motion.resolve(Motion.snappy, reduceMotion: reduceMotion), value: sprint.active)
     }
 }
