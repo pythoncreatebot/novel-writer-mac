@@ -75,8 +75,8 @@ struct TodayGoalCard: View {
         .accessibilityLabel("今日目标，已写 \(today) 字，目标 \(goal) 字")
         .animation(Motion.resolve(Motion.smooth, reduceMotion: reduceMotion), value: progress)
         .onReceive(stats.$today.removeDuplicates()) { n in
-            if (n > 0) != (today > 0) || streak == 0 { streak = stats.streakDays() }
-            today = n
+            if (n > 0) != (self.today > 0) || streak == 0 { streak = stats.streakDays() }
+            self.today = n
         }
         .popover(isPresented: $editing, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 10) {
