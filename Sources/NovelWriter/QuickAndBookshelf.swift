@@ -141,7 +141,7 @@ struct QuickSwitcherSheet: View {
                 HStack(spacing: 8) {
                     Image(systemName: item.symbol).foregroundStyle(.secondary).frame(width: 18)
                     VStack(alignment: .leading, spacing: 1) {
-                        if case .hit = item.target { Text(highlighted(item.title)).lineLimit(1) } else { Text(item.title).lineLimit(1) }
+                        if case .hit = item.target { highlighted(item.title).lineLimit(1) } else { Text(item.title).lineLimit(1) }
                         if !item.subtitle.isEmpty { Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     Spacer()
