@@ -64,6 +64,10 @@ enum SelfTest {
         store.notes.data.synopses[firstID] = "雨夜，沈砚来到客栈。"; store.notes.saveNow()
         UserDefaults.standard.set(4, forKey: Pref.inspectorTab)
         store.selectedChapterID = firstID; await sleep(1); await shot("03-章节与资料栏")
+        let fq = QuickSearch.items(query: "灯笼", store: store, books: [], scope: .foreshadow)
+        check("⌘P 找到伏笔", fq.first?.title == "客栈门口的灯笼" && fq.first?.subtitle.contains("埋于") == true, fq.first.map { "\($0.title)（\($0.subtitle)）" } ?? "无")
+        let fb = QuickSearch.bodyItems(store.search("青石板", regex: false, limit: QuickSearch.bodyLimit))
+        check("⌘P 搜到正文", fb.first?.subtitle.contains("第一章") == true, fb.first?.title ?? "无")
         let brief = ChapterBrief.scan(text: store.readChapter(firstID), codex: store.notes.data.codex, chapterID: firstID)
         check("资料栏本章页", brief.people.first?.entry.name == "沈砚" && brief.foreshadows.first?.role == .planted,
               "人物 \(brief.people.map { "\($0.entry.name)×\($0.count)" }.joined(separator: "、"))；伏笔 \(brief.foreshadows.map { "\($0.entry.name)·\($0.role.label)" }.joined(separator: "、"))")
@@ -102,6 +106,7 @@ enum SelfTest {
         app.activeSheet = .search; await sleep(1.2); await shotSheet("07-全书搜索替换"); app.activeSheet = nil; await sleep(0.8)
         app.activeSheet = .history; await sleep(1.2); await shotSheet("08-历史版本"); app.activeSheet = nil; await sleep(0.8)
         app.activeSheet = .export; await sleep(1.2); await shotSheet("09-导出"); app.activeSheet = nil; await sleep(0.8)
+        app.activeSheet = .quickSwitcher; await sleep(1.2); await shotSheet("12-快速跳转"); app.activeSheet = nil; await sleep(0.8)
         await shotFormatPanel("11-排版面板-浅色", dark: false); await shotFormatPanel("11b-排版面板-深色", dark: true)
 
         UserDefaults.standard.set(EditorTheme.night.rawValue, forKey: Pref.theme); await sleep(2.5); await shot("04-夜间主题")
@@ -164,6 +169,12 @@ enum SelfTest {
             }
         }
         timings["全书搜索(ms)"] = ms { _ = store.search("打更人", regex: false) }
+        var quick: [QuickItem] = []
+        timings["⌘P 章节设定伏笔列表(ms)"] = ms { quick = QuickSearch.items(query: "第一百", store: store, books: []) }
+        var quickBody: [BookStore.SearchHit] = []
+        timings["⌘P 正文搜索前30处·高频词(ms)"] = ms { quickBody = store.search("梆子", regex: false, limit: QuickSearch.bodyLimit) }
+        timings["⌘P 正文搜索·无命中扫全书(ms)"] = ms { _ = store.search("不存在的句子", regex: false, limit: QuickSearch.bodyLimit) }
+        check("⌘P 大书正文搜索限条数", quickBody.count == QuickSearch.bodyLimit && !quick.isEmpty, "\(quickBody.count) 处，列表 \(quick.count) 条")
         let hits = store.search("梆子", regex: false, limit: 100_000); check("大书搜索命中", hits.count > 1000, "\(hits.count) 处")
         timings["导出50万字EPUB(ms)"] = ms { try? Exporter.export(Exporter.makeBook(store, includeVolumeTitles: true), format: .epub, to: outDir.appendingPathComponent("export/五十万字.epub")) }
         let t2 = CFAbsoluteTimeGetCurrent()

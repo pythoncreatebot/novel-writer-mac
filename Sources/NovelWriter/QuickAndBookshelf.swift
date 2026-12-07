@@ -5,11 +5,22 @@ import UniformTypeIdentifiers
 // MARK: - 全局快速跳转（⌘P）
 
 struct QuickItem: Identifiable, Hashable {
-    enum Target: Hashable { case chapter(UUID), codex(UUID), book(URL) }
+    enum Target: Hashable { case chapter(UUID), codex(UUID), book(URL), hit(BookStore.SearchHit) }
     let id: String; let title: String; let subtitle: String; let symbol: String; let target: Target; let score: Int
 }
 
+/// ⌘P 的范围：全部 / 章节 / 设定 / 伏笔 / 正文
+enum QuickScope: String, CaseIterable, Identifiable {
+    case all = "全部", chapters = "章节", codex = "设定", foreshadow = "伏笔", body = "正文"
+    var id: String { rawValue }
+}
+
 enum QuickSearch {
+    /// 正文搜索最多列出的条数：大书里高频字也只取前这么多处，结果来得快、列表不卡
+    static let bodyLimit = 30
+    /// 章节、设定、伏笔各自最多列出的条数
+    static let listLimit = 60
+
     static func matchScore(query: String, in text: String) -> Int? {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(); guard !q.isEmpty else { return 0 }
         let t = text.lowercased()
@@ -24,57 +35,113 @@ enum QuickSearch {
         return max(1, 200 - gaps)
     }
 
+    /// 伏笔的副标题：状态 + 埋在哪章 + 回收在哪章
     @MainActor
-    static func items(query: String, store: BookStore, books: [(URL, String)], limit: Int = 60) -> [QuickItem] {
+    static func foreshadowSubtitle(_ e: CodexEntry, store: BookStore) -> String {
+        var parts = [e.resolved ? "伏笔 · 已回收" : "伏笔 · 未回收"]
+        if let p = e.plantedChapter, let ch = store.chapter(p) { parts.append("埋于 \(ch.title)") }
+        if let r = e.resolvedChapter, let ch = store.chapter(r) { parts.append("收于 \(ch.title)") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 章节、设定、伏笔、书名（不含正文），内存里算，几千条也是毫秒级
+    @MainActor
+    static func items(query: String, store: BookStore, books: [(URL, String)], scope: QuickScope = .all, limit: Int = listLimit) -> [QuickItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var out: [QuickItem] = []
-        for v in store.manifest.volumes {
-            for ch in v.chapters {
-                if let s = q.isEmpty ? 10 : matchScore(query: q, in: [ch.title, ch.storyTime ?? "", ch.pov ?? ""].joined(separator: " ")) {
-                    out.append(QuickItem(id: "c:\(ch.id)", title: ch.title, subtitle: [v.title, ch.status?.label, ch.storyTime].compactMap { $0 }.joined(separator: " · "),
-                                         symbol: "doc.text", target: .chapter(ch.id), score: s + 20))
+        if scope == .all || scope == .chapters {
+            for v in store.manifest.volumes {
+                for ch in v.chapters {
+                    if let s = q.isEmpty ? 10 : matchScore(query: q, in: [ch.title, ch.storyTime ?? "", ch.pov ?? ""].joined(separator: " ")) {
+                        out.append(QuickItem(id: "c:\(ch.id)", title: ch.title, subtitle: [v.title, ch.status?.label, ch.storyTime].compactMap { $0 }.joined(separator: " · "),
+                                             symbol: "doc.text", target: .chapter(ch.id), score: s + 20))
+                    }
                 }
             }
         }
-        for e in store.notes.data.codex {
-            if let s = q.isEmpty ? 5 : matchScore(query: q, in: [e.name, e.aliases ?? "", (e.tags ?? []).joined(separator: " ")].joined(separator: " ")) {
-                out.append(QuickItem(id: "x:\(e.id)", title: e.name.isEmpty ? "（未命名）" : e.name,
-                                     subtitle: e.kind.label + (e.aliases.map { " · \($0)" } ?? ""), symbol: e.kind.symbol, target: .codex(e.id), score: s + 10))
+        if scope != .chapters && scope != .body {
+            for e in store.notes.data.codex {
+                let isF = e.kind == .foreshadow
+                if scope == .codex && isF { continue }
+                if scope == .foreshadow && !isF { continue }
+                var s = q.isEmpty ? (isF ? (e.resolved ? 4 : 6) : 5) : matchScore(query: q, in: [e.name, e.aliases ?? "", (e.tags ?? []).joined(separator: " ")].joined(separator: " "))
+                // 伏笔常常记得内容记不得名字：名字没中再看描述（只认连续包含，分数排在名字命中之后）
+                if s == nil, isF, e.detail.localizedCaseInsensitiveContains(q) { s = 150 }
+                guard let s else { continue }
+                // 伏笔加一点分，同分时排在其他设定前；未回收的再靠前一点
+                let bonus = isF ? (e.resolved ? 11 : 13) : 10
+                out.append(QuickItem(id: "x:\(e.id)", title: e.name.isEmpty ? (isF ? "（未命名伏笔）" : "（未命名）") : e.name,
+                                     subtitle: isF ? foreshadowSubtitle(e, store: store) : e.kind.label + (e.aliases.map { " · \($0)" } ?? ""),
+                                     symbol: isF ? (e.resolved ? "checkmark.seal" : "sparkle") : e.kind.symbol, target: .codex(e.id), score: s + bonus))
             }
         }
-        for (url, title) in books where url != store.folder {
-            if let s = q.isEmpty ? 1 : matchScore(query: q, in: title) {
-                out.append(QuickItem(id: "b:\(url.path)", title: title, subtitle: "切换书稿", symbol: "book.closed", target: .book(url), score: s))
+        if scope == .all {
+            for (url, title) in books where url != store.folder {
+                if let s = q.isEmpty ? 1 : matchScore(query: q, in: title) {
+                    out.append(QuickItem(id: "b:\(url.path)", title: title, subtitle: "切换书稿", symbol: "book.closed", target: .book(url), score: s))
+                }
             }
         }
-        if !q.isEmpty { out.sort { $0.score != $1.score ? $0.score > $1.score : $0.title < $1.title } }
+        if !q.isEmpty || scope == .foreshadow { out.sort { $0.score != $1.score ? $0.score > $1.score : $0.title < $1.title } }
         return Array(out.prefix(limit))
+    }
+
+    /// 正文命中转成列表项：标题是命中处前后文，副标题是章名
+    static func bodyItems(_ hits: [BookStore.SearchHit]) -> [QuickItem] {
+        hits.enumerated().map { i, h in
+            QuickItem(id: "h:\(h.chapterID):\(h.range.location)", title: h.context.trimmingCharacters(in: .whitespaces),
+                      subtitle: "正文 · \(h.chapterTitle)", symbol: "text.quote", target: .hit(h), score: -i)
+        }
     }
 }
 
 struct QuickSwitcherSheet: View {
     @ObservedObject var app: AppModel
-    @ObservedObject var store: BookStore
+    let store: BookStore
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("quickScope") private var scopeRaw = QuickScope.all.rawValue
     @State private var query = ""
     @State private var selection: String?
+    @State private var listed: [QuickItem] = []
+    @State private var bodyHits: [QuickItem] = []
+    @State private var bodyPending = false
+    @State private var bodyTask: DispatchWorkItem?
     @FocusState private var focused: Bool
 
-    private var results: [QuickItem] { QuickSearch.items(query: query, store: store, books: app.books.map { ($0, app.title(of: $0)) }) }
+    private var scope: QuickScope { QuickScope(rawValue: scopeRaw) ?? .all }
+    private var results: [QuickItem] { scope == .body ? bodyHits : listed + bodyHits }
+    private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("快速跳转：输入章名、设定名、人物或书名…", text: $query).textFieldStyle(.plain).font(.title3).focused($focused)
+                TextField(prompt, text: $query).textFieldStyle(.plain).font(.title3).focused($focused)
                     .onSubmit { if let t = results.first(where: { $0.id == selection }) ?? results.first { open(t) } }
-            }.padding(14)
+                if bodyPending { ProgressView().controlSize(.small) }
+            }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
+            HStack(spacing: 4) {
+                ForEach(QuickScope.allCases) { sc in
+                    Button { scopeRaw = sc.rawValue } label: {
+                        Text(sc.rawValue).font(.callout.weight(scope == sc ? .medium : .regular))
+                            .foregroundStyle(scope == sc ? Color.accentColor : Color.secondary)
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(scope == sc ? Color.accentColor.opacity(0.15) : Color.clear, in: Capsule())
+                            .contentShape(Capsule())
+                    }.buttonStyle(.plain)
+                }
+                Spacer()
+                if scope == .all || scope == .body, !trimmed.isEmpty, !bodyPending {
+                    let n = bodyHits.count
+                    Text(n == 0 ? "正文无命中" : (n >= QuickSearch.bodyLimit ? "正文前 \(n) 处" : "正文 \(n) 处")).font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(.horizontal, 12).padding(.bottom, 8)
             Divider()
             List(results, selection: $selection) { item in
                 HStack(spacing: 8) {
                     Image(systemName: item.symbol).foregroundStyle(.secondary).frame(width: 18)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).lineLimit(1)
+                        if case .hit = item.target { Text(highlighted(item.title)).lineLimit(1) } else { Text(item.title).lineLimit(1) }
                         if !item.subtitle.isEmpty { Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     Spacer()
@@ -83,16 +150,63 @@ struct QuickSwitcherSheet: View {
                     }
                 }.contentShape(Rectangle()).onTapGesture { open(item) }.tag(item.id)
             }
-            .listStyle(.plain).overlay { if results.isEmpty { Text("没有匹配项").foregroundStyle(.secondary) } }
+            .listStyle(.plain)
+            .overlay { if results.isEmpty && !bodyPending { Text(emptyText).foregroundStyle(.secondary) } }
             Divider()
             HStack {
-                Text("回车跳转 · 点“对照”在分屏打开 · Esc 关闭").font(.caption).foregroundStyle(.secondary)
+                Text("回车跳转 · ⌘1–5 切范围 · 点“对照”在分屏打开 · Esc 关闭").font(.caption).foregroundStyle(.secondary)
                 Spacer(); Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 12).padding(.vertical, 8)
+            // ⌘1–5 切范围（隐藏按钮只为挂快捷键）
+            ZStack {
+                ForEach(Array(QuickScope.allCases.enumerated()), id: \.offset) { i, sc in
+                    Button("") { scopeRaw = sc.rawValue }.keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
+                }
+            }.frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
-        .frame(width: 560, height: 420)
-        .onAppear { focused = true; selection = results.first?.id }
-        .onChange(of: query) { _ in selection = results.first?.id }
+        .frame(width: 600, height: 460)
+        .onAppear { focused = true; refresh() }
+        .onChange(of: query) { _ in refresh() }
+        .onChange(of: scopeRaw) { _ in refresh() }
+        .onDisappear { bodyTask?.cancel() }
+    }
+
+    private var prompt: String {
+        switch scope {
+        case .all: "快速跳转：章名、人物、伏笔、书名，或正文里的一句话…"
+        case .chapters: "搜章名、故事时间、视角…"
+        case .codex: "搜人物、地点、势力、标签…"
+        case .foreshadow: "搜伏笔名字或内容…"
+        case .body: "搜正文（最多列出前 \(QuickSearch.bodyLimit) 处）…"
+        }
+    }
+    private var emptyText: String {
+        if trimmed.isEmpty && scope == .body { return "输入要找的字句" }
+        if scope == .foreshadow && trimmed.isEmpty { return "还没有伏笔：在设定库建一条“伏笔”" }
+        return "没有匹配项"
+    }
+
+    /// 章节/设定/伏笔立即出；正文停手 150ms 后再搜，只取前 bodyLimit 处
+    private func refresh() {
+        listed = scope == .body ? [] : QuickSearch.items(query: query, store: store, books: app.books.map { ($0, app.title(of: $0)) }, scope: scope)
+        bodyTask?.cancel(); bodyTask = nil
+        let q = trimmed
+        guard (scope == .all || scope == .body), !q.isEmpty else { bodyHits = []; bodyPending = false; selection = results.first?.id; return }
+        bodyPending = true
+        selection = results.first?.id
+        let work = DispatchWorkItem { [store] in
+            let hits = store.search(q, regex: false, limit: QuickSearch.bodyLimit)
+            guard q == trimmed else { return }
+            bodyHits = QuickSearch.bodyItems(hits); bodyPending = false
+            if selection == nil || !results.contains(where: { $0.id == selection }) { selection = results.first?.id }
+        }
+        bodyTask = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (scope == .body ? 0.12 : 0.18), execute: work)
+    }
+
+    private func highlighted(_ s: String) -> Text {
+        guard !trimmed.isEmpty, let r = s.range(of: trimmed, options: .caseInsensitive) else { return Text(s) }
+        return Text(String(s[..<r.lowerBound])) + Text(String(s[r])).bold().foregroundColor(.accentColor) + Text(String(s[r.upperBound...]))
     }
 
     private func open(_ item: QuickItem) {
@@ -100,6 +214,7 @@ struct QuickSwitcherSheet: View {
         case .chapter(let id): store.selectedChapterID = id
         case .codex(let id): UserDefaults.standard.set(0, forKey: Pref.inspectorTab); UserDefaults.standard.set(true, forKey: Pref.showInspector); store.notes.revealEntryID = id
         case .book(let url): app.open(url)
+        case .hit(let h): store.jump(to: h)
         }
         dismiss()
     }
