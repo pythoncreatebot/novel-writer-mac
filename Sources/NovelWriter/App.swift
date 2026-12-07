@@ -343,10 +343,11 @@ struct AppCommands: Commands {
             Button("卷级故事板（卡片大纲）…") { app.activeSheet = .storyBoard }.keyboardShortcut("m", modifiers: [.command, .option])
             Button("人物与势力关系图…") { app.activeSheet = .relationGraph }.keyboardShortcut("g", modifiers: [.command, .option])
             Menu("资料栏") {
-                ForEach(0..<4, id: \.self) { i in
-                    Button(["设定库", "大纲", "关系图", "统计"][i]) {
-                        UserDefaults.standard.set(i, forKey: Pref.inspectorTab); UserDefaults.standard.set(true, forKey: Pref.showInspector)
-                    }.keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: [.command, .control])
+                // ⌃⌘1 本章、⌃⌘2 设定库、⌃⌘3 大纲、⌃⌘4 关系图、⌃⌘5 统计（tab 值保持旧编号，旧偏好不乱）
+                ForEach(Array([(4, "本章"), (0, "设定库"), (1, "大纲"), (2, "关系图"), (3, "统计")].enumerated()), id: \.offset) { k, item in
+                    Button(item.1) {
+                        UserDefaults.standard.set(item.0, forKey: Pref.inspectorTab); UserDefaults.standard.set(true, forKey: Pref.showInspector)
+                    }.keyboardShortcut(KeyEquivalent(Character(String(k + 1))), modifiers: [.command, .control])
                 }
             }
             Button("打字机滚动") { UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: Pref.typewriter), forKey: Pref.typewriter) }.keyboardShortcut("t", modifiers: [.command, .option])

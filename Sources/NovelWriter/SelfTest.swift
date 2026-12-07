@@ -62,7 +62,11 @@ enum SelfTest {
         store.notes.data.codex.append(CodexEntry(kind: .character, name: "沈砚", detail: "二十出头的说书人，左手有旧伤。"))
         store.notes.data.codex.append(CodexEntry(kind: .foreshadow, name: "客栈门口的灯笼", detail: "第一章出现，后文揭示是暗号。", plantedChapter: firstID))
         store.notes.data.synopses[firstID] = "雨夜，沈砚来到客栈。"; store.notes.saveNow()
+        UserDefaults.standard.set(4, forKey: Pref.inspectorTab)
         store.selectedChapterID = firstID; await sleep(1); await shot("03-章节与资料栏")
+        let brief = ChapterBrief.scan(text: store.readChapter(firstID), codex: store.notes.data.codex, chapterID: firstID)
+        check("资料栏本章页", brief.people.first?.entry.name == "沈砚" && brief.foreshadows.first?.role == .planted,
+              "人物 \(brief.people.map { "\($0.entry.name)×\($0.count)" }.joined(separator: "、"))；伏笔 \(brief.foreshadows.map { "\($0.entry.name)·\($0.role.label)" }.joined(separator: "、"))")
         var road = CodexEntry(kind: .place, name: "青石板路", detail: "客栈门前的老街。"); road.aliases = "石板路、老街"
         store.notes.data.codex.append(road); UserDefaults.standard.set(0, forKey: Pref.inspectorTab); store.notes.revealEntryID = road.id
         await sleep(1.5); check("设定库打开指定条目", store.notes.revealEntryID == nil); await shot("03b-设定库条目出场")
