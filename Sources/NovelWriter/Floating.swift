@@ -97,10 +97,15 @@ struct WindowAppearanceMatcher: NSViewRepresentable {
     final class Probe: NSView {
         var dark: Bool? { didSet { apply() } }
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); apply() }
+        /// 改的是整个应用的外观（本应用只有一个主窗口）：只改窗口外观时，macOS 26 工具栏玻璃不跟着变
         func apply() {
-            guard let w = window else { return }
-            let want = dark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
-            if w.appearance?.name != want?.name { w.appearance = want }
+            guard window != nil else { return }
+            if let dark {
+                let want = NSAppearance(named: dark ? .darkAqua : .aqua)
+                if NSApp.appearance?.name != want?.name { NSApp.appearance = want }
+            } else {
+                AppAppearance.apply()
+            }
         }
     }
     func makeNSView(context: Context) -> Probe { let p = Probe(); p.dark = dark; return p }
