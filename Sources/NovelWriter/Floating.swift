@@ -30,6 +30,12 @@ struct TodayGoalCard: View {
     @State private var streak = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private func note(today: Int, target: Int, reached: Bool) -> String {
+        let streakText: String = streak > (reached ? 1 : 0) ? " · 连续 \(streak) 天" : ""
+        if reached { return "已达成" + streakText }
+        return "还差 \((target - today).formatted()) 字" + streakText
+    }
+
     var body: some View {
         let today = max(0, self.today), target = max(1, goal)
         let progress = min(1, Double(today) / Double(target)), reached = today >= target
@@ -54,9 +60,8 @@ struct TodayGoalCard: View {
                         Text(today.formatted()).font(.title3.weight(.semibold).monospacedDigit()).contentTransition(.numericText())
                         Text("/ \(goal.formatted()) 字").font(.caption).foregroundStyle(.secondary)
                     }
-                    Text(reached ? "已达成" + (streak > 1 ? " · 连续 \(streak) 天" : "")
-                                 : "还差 \((target - today).formatted()) 字" + (streak > 0 ? " · 连续 \(streak) 天" : ""))
-                        .font(.caption2).foregroundStyle(reached ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary)).lineLimit(1)
+                    Text(note(today: today, target: target, reached: reached))
+                        .font(.caption2).foregroundStyle(reached ? Color.green : Color.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
