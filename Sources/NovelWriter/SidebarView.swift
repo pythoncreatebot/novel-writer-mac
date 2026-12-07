@@ -15,7 +15,7 @@ struct SidebarView: View {
             } else {
                 ChapterOutline(store: store) { confirmDeleteVolume = $0 }
             }
-            Divider()
+            TodayGoalCard(stats: store.stats).padding(.horizontal, 10).padding(.top, 6)
             HStack(spacing: 12) {
                 Button { store.addChapter() } label: { Label("新章节", systemImage: "doc.badge.plus") }.help("新建章节 ⌘N")
                 Button { store.addVolume() } label: { Label("新卷", systemImage: "folder.badge.plus") }.help("新建卷 ⇧⌘N")

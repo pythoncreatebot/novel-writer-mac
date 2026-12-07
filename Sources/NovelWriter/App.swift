@@ -146,6 +146,8 @@ final class AppModel: ObservableObject {
         books = Self.listBooks(); Self.shared = self
         if SelfTest.isActive {
             Task { @MainActor [weak self] in if let self { await SelfTest.run(app: self) } }
+        } else if LaunchProbe.isActive {
+            DispatchQueue.main.async { [weak self] in if let self { LaunchProbe.run(app: self) } }
         } else {
             backupLoop = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
