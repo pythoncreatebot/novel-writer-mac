@@ -174,7 +174,20 @@ enum SelfTest {
 
     private static func shot(_ name: String) async {
         await sleep(0.3); guard let v = window?.contentView?.superview ?? window?.contentView else { return }
-        v.layoutSubtreeIfNeeded(); savePNG(v, name)
+        v.layoutSubtreeIfNeeded()
+        // 先用系统截屏拍真实合成后的窗口（Liquid Glass 侧栏、浮层只有这样才拍得到），不行再退回视图自绘
+        if let w = window, captureWindow(w, name) { return }
+        savePNG(v, name)
+    }
+    private static func captureWindow(_ w: NSWindow, _ name: String) -> Bool {
+        let url = outDir.appendingPathComponent("screenshots/\(name).png")
+        try? FileManager.default.removeItem(at: url)
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-o", "-l\(w.windowNumber)", url.path]
+        guard (try? p.run()) != nil else { return false }
+        p.waitUntilExit()
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        return p.terminationStatus == 0 && size > 20_000
     }
     private static func savePNG(_ view: NSView, _ name: String) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
