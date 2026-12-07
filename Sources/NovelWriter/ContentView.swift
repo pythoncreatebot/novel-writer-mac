@@ -141,7 +141,7 @@ struct ContentView: View {
         Menu {
             Section("写作与对照") {
                 Button("查光标处设定卡（不切栏浮窗看资料）⌥⌘D") { app.lookupCodexAtCaret() }
-                Button("快速跳转（搜章名/人物/书名）⌘P") { app.activeSheet = .quickSwitcher }
+                Button("快速跳转（章名/人物/伏笔/正文）⌘P") { app.activeSheet = .quickSwitcher }
                 Button(store.referenceChapterID == nil ? "左右对照前文（分屏看另一章）⌥⌘\\" : "关闭左右对照分屏") { app.toggleReferencePane() }
                 Button(app.focusMode ? "退出全屏专注模式 ⇧⌘↩" : "全屏专注模式（隐藏左右栏）⇧⌘↩") { app.toggleFocus() }
                 Button("码字冲刺（定时/定字倒计时）…") { showSprint = true }
